@@ -714,9 +714,9 @@ std::optional<ModuleExport> HotPotVM::findModuleExport(const yzrilyzr_lang::Stri
     return ModuleExport{module.get(), eAddr.value()};
 }
 
-void HotPotVM::execCodeByModuleExport(const ModuleExport &entry, const VMExecThreadParam &tenv) {
+int32_t HotPotVM::execCodeByModuleExport(const ModuleExport& entry, const VMExecThreadParam& tenv) {
     // 设置全局入口点到模块代码基址+模块相对入口点
-    execCode(entry.module, entry.codeGlobal(), tenv);
+    return execCode(entry.module, entry.codeGlobal(), tenv);
 }
 
 void HotPotVM::growMemory(uint64_t needed) {

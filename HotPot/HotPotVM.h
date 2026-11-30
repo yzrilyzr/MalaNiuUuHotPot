@@ -150,9 +150,9 @@ EBCLASS(HotPotVM) {
     void registerNativeFunction(uint64_t vmAddress, NativeFunc func);
 
     // 执行代码，需要传入栈内存，可以被多线程调用（线程安全的）
-    void execCodeByModuleExport(const ModuleExport& entry, const VMExecThreadParam& tenv);
+    int32_t execCodeByModuleExport(const ModuleExport& entry, const VMExecThreadParam& tenv);
     // 实现位于CodeExecute.cpp
-    void execCode(VMModule * entryModule, uint64_t globalEntry, const VMExecThreadParam& tenv);
+    int32_t execCode(VMModule * entryModule, uint64_t globalEntry, const VMExecThreadParam& tenv);
     // 缺页 handler 解密单页后写回 VM 内存（实现位于 HotPotVM.cpp）
     void writeDemandPage(const ModulePage& page, const yzrilyzr_array::UByteArray& plain);
     // VEH 回调入口：解密单页并写回 VM 内存。

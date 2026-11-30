@@ -10,7 +10,8 @@
 
 #define EXEC_INFO                                                                                                                                                                                     \
     do {                                                                                                                                                                                              \
-        std::cout << "========================" << std::endl;                                                                                                                                         \
+        hasExecProblem = true;                                                                                                                                                                        \
+        std::cout << "============ ExecInfoStart ============" << std::endl;                                                                                                                                         \
         std::cout << "ExecInfo: pc=0x" << pc;                                                                                                                                                         \
         std::cout << ", op=0x" << op;                                                                                                                                                                 \
         std::cout << ", sp=0x" << sp;                                                                                                                                                                 \
@@ -100,7 +101,7 @@
                 }                                                                                                                                                                                     \
             }                                                                                                                                                                                         \
         }                                                                                                                                                                                             \
-        std::cout << std::endl << "========================" << std::endl << std::endl;                                                                                                               \
+        std::cout << std::endl << "============ ExecInfoEnd ============" << std::endl << std::endl;                                                                                                               \
     } while (0);
 
 // 检查栈溢出（bytes 是需要额外占用的字节数）

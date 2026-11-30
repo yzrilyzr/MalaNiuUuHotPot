@@ -1,0 +1,70 @@
+{
+  "name": "My Mala Theme",
+  "semanticTokenColors": {
+    "module": "#ff00ff",
+    "type": "#006eff",
+    "class": "#006fca",
+    "enum": "#ffaa00",
+    "interface": "#00aaff",
+    "struct": "#ff55aa",
+
+    "variable": {
+      "foreground": "#8e07cd",
+      "fontStyle": ""
+    },
+    "variable.parameter": {
+      "foreground": "#3ba83b",
+      "fontStyle": ""
+    },
+    "variable.member": {
+      "foreground": "#6fc4f5",
+      "fontStyle": ""
+    },
+    "variable.member.static": {
+      "foreground": "#9b17d4",
+      "fontStyle": "italic"
+    },
+    "variable.member.static.constant": {
+      "foreground": "#9b17d4",
+      "fontStyle": "italic bold"
+    },
+
+    "function": {
+      "foreground": "#ff8800",
+      "fontStyle": "italic"
+    },
+    "function.member": {
+      "foreground": "#d64b00",
+      "fontStyle": ""
+    },
+    "function.static.member": {
+      "foreground": "#d64b00",
+      "fontStyle": "italic"
+    },
+
+    "macro": "#aa88ff",
+
+    "keyword": {
+      "foreground": "#6a63ea",
+      "fontStyle": "bold"
+    },
+    "keyword.keyword_modifier": {
+      "foreground": "#5a8236",
+      "fontStyle": "bold"
+    },
+    "keyword.keyword_builtin_types": {
+      "foreground": "#0033ff",
+      "fontStyle": "bold"
+    },
+    "annotation": "#b1b700",
+    "comment": "#888888",
+    "string": "#11a101",
+    "number": "#5084c4",
+    "regexp": "#ff66aa",
+    "regexp.keyword_modifier": {
+      "foreground": "#559cff"
+    },
+    "operator": "#4cc89f",
+    "label": "#aaaaaa"
+  }
+}

@@ -994,7 +994,7 @@ public final class NiuUuIRGen{
 					value=NiuUuIRUtil.convertValue(ctx,value,vType,storeT,block);
 				}
 			}
-			genStore(ctx,expr.left,expr.right,value,block);
+			genStore(ctx,expr.left,expr.right,value,block,expr.arcKillOldInserted);
 			return value;
 		}
 		if("&&".equals(op)||"||".equals(op)){
@@ -1008,7 +1008,7 @@ public final class NiuUuIRGen{
 			String binOpStr=op.substring(0,op.length()-1);
 			BinaryExpr inner=new BinaryExpr(expr.left,binOpStr,expr.right);
 			String value=genBinary(ctx,inner,block);
-			genStore(ctx,expr.left,expr.right,value,block);
+			genStore(ctx,expr.left,expr.right,value,block,expr.arcKillOldInserted);
 			return value;
 		}
 		// ============ 运算符重载已在 AST Lowering 降级成普通调用（C-135）============
@@ -1217,6 +1217,14 @@ public final class NiuUuIRGen{
 	}
 
 	public static void genStore(NiuUuIRContext ctx,ASTNode left,ASTNode right,String value,NiuUuIRCodeBlock block){
+		genStore(ctx,left,right,value,block,false);
+	}
+	/**
+	 * @param arcKillOldInserted ArcOwnership 已为本次赋值插入 `__arc_old_N` 杀旧：
+	 *                           模板实例兜底只能补 retain，不能重复读旧/release。
+	 */
+	public static void genStore(NiuUuIRContext ctx,ASTNode left,ASTNode right,String value,
+								NiuUuIRCodeBlock block,boolean arcKillOldInserted){
 		// ★ ARC 重构：右值是否自有引用由静态分析判定（不依赖 lastOwned 状态）
 		boolean owned=NiuUuIRUtil.isOwnedExpr(ctx,right);
 		switch(left.getType()){
@@ -1412,13 +1420,23 @@ public final class NiuUuIRGen{
 				boolean arcAlreadyInAst=right instanceof yzrilyzr.niuuu.parser.nodes.Identifier rid&&rid.value!=null&&rid.value.startsWith(
 						"__arc_rhs_");
 				if(ctx.templateInstanceDepth>0&&!owned&&NiuUuIRUtil.isRefType(ctx,base)&&!arcAlreadyInAst){
-					String oldVal=NiuUuIRUtil.newTemp(ctx);
-					block.emit(new IRMemoryOp(IRMemoryOp.MemoryOp.LOAD,addr,oldVal,IRType.I64));
-					// 先写入 + retain：addr/value 在使用完后才发 __rel$obj 调用，
-					// 避免 CALL 破坏 caller-saved 临时寄存器导致 store 写到错误地址。
-					block.emit(new IRMemoryOp(IRMemoryOp.MemoryOp.STORE,addr,value,IRType.I64));
-					NiuUuIREmit.emitRetain(ctx,value,base,block);
-					block.emit(new yzrilyzr.niuuu.ir.inst.IRCall("__rel$obj","__rel$obj",java.util.Arrays.asList(oldVal),null,IRType.VOID));
+					if(arcKillOldInserted){
+						// ArcOwnership 已插 __arc_old_N 读旧/杀旧（AST 单态化克隆里会出现
+						// 「有杀旧、无 __arc_rhs_ retain」的半套 ARC）。这里只补 retain，
+						// 绝不能再读旧/release —— 那会让旧元素被 release 两次。
+						// store 先发，避免 CALL 破坏 caller-saved 的 addr/value。
+						block.emit(new IRMemoryOp(IRMemoryOp.MemoryOp.STORE,addr,value,IRType.I64));
+						NiuUuIREmit.emitRetain(ctx,value,base,block);
+					}
+					else{
+						String oldVal=NiuUuIRUtil.newTemp(ctx);
+						block.emit(new IRMemoryOp(IRMemoryOp.MemoryOp.LOAD,addr,oldVal,IRType.I64));
+						// 先写入 + retain：addr/value 在使用完后才发 __rel$obj 调用，
+						// 避免 CALL 破坏 caller-saved 临时寄存器导致 store 写到错误地址。
+						block.emit(new IRMemoryOp(IRMemoryOp.MemoryOp.STORE,addr,value,IRType.I64));
+						NiuUuIREmit.emitRetain(ctx,value,base,block);
+						block.emit(new yzrilyzr.niuuu.ir.inst.IRCall("__rel$obj","__rel$obj",java.util.Arrays.asList(oldVal),null,IRType.VOID));
+					}
 				}
 				NiuUuIRUtil.storeFieldNoArc(ctx,block,addr,base,value);
 			}

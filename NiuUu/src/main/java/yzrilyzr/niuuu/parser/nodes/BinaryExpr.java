@@ -19,6 +19,13 @@ public class BinaryExpr extends ASTNode{
 	 * 跳过，不必为它开语法口子（用户规范：展开形只存在于编译器内部，源码写不出这种形态）。
 	 */
 	public boolean loweredInitAssign;
+	/**
+	 * ArcOwnership 已为本次赋值插入 `__arc_old_N` 读旧值 + 杀旧（retain 新值可能因为
+	 * 右值类型未具体化而没插）。IR 阶段模板实例兜底（genStore 的 `*p = v` 分支）
+	 * 见到本标记只能补缺的 retain，不能再发一遍「读旧 + store + release 旧」，
+	 * 否则旧值被 release 两次（ArrayList.add(index,e) 搬移循环 double-free）。
+	 */
+	public boolean arcKillOldInserted;
 	public BinaryExpr(){}
 	public BinaryExpr(ASTNode left,String op,ASTNode right){
 		this.left=left;

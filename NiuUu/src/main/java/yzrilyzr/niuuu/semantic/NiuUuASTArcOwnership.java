@@ -949,6 +949,8 @@ public final class NiuUuASTArcOwnership{
 			}
 			// 读旧值（持有者销毁预登记；异常路径由 try cleanup 兜底 → arcManaged=true）
 			String on="__arc_old_"+(seq++);
+			// 给 IR 阶段模板实例兜底留标记：本次赋值的杀旧由 AST 负责，IR 不得重复。
+			be.arcKillOldInserted=true;
 			ValueDeclarator ov=new ValueDeclarator();
 			ov.name=new Identifier(on);
 			ov.type=typeInfoOf(lt);
@@ -1173,10 +1175,18 @@ public final class NiuUuASTArcOwnership{
 	private boolean isImplicitBoxing(ASTNode rhs,String targetType){
 		if(rhs==null||!isRefType(targetType)) return false;
 		String rt=typeNameOfExpr(rhs);
+		// 只有**确认为 primitive**的源才走隐式装箱：模板实例里 `T`/`E` 这类
+		// 未替换的形参伪名、`T&` 借用读（降级后的 `*arr.operator[](i)`）都不是
+		// primitive，不能靠「!isRefType」把它当装箱跳过 retain。否则 ArcOwnership
+		// 只插 `__arc_old_N` 杀旧、不插 `__arc_rhs_N` 的 retain，而 IR 阶段模板
+		// 实例兜底（NiuUuIRGen `*p = v`）又补一整套「读旧 + retain 新 + release
+		// 旧」→ 旧值 release 两次（ArrayList.add(index,e) 的搬移循环
+		// `elements[i] = elements[i-1]` 实测 double-free）。
+		if(rt!=null&&(rt.endsWith("&")||rt.endsWith("*"))) return false;
 		// 源是 primitive、目标是引用类型 → 运行期会隐式装箱出新对象（birth-owned），
 		// 不能再按借用右值 retain。源可以是字面量 / 字段读取 / 下标 / 调用返回等
 		// （SafeChainProbe 的 __te7.v: int → Object 赋值）。
-		return rt!=null&&!isRefType(rt)&&!"null".equals(rt)&&!"auto".equals(rt);
+		return rt!=null&&isKnownTypeName(rt)&&!isRefType(rt)&&!"null".equals(rt)&&!"auto".equals(rt);
 	}
 	private boolean isBirthOwned(ASTNode e){
 		if(e==null) return false;

@@ -1,0 +1,167 @@
+{
+  "name": "mala-lsp",
+  "displayName": "mala-lsp",
+  "description": "Mala language client extension",
+  "version": "0.0.1",
+  "engines": {
+    "vscode": "^1.125.0"
+  },
+  "icon": "images/icon.png",
+  "publisher": "yzrilyzr",
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:mala",
+    "onCommand:mala.run",
+    "workspaceContains:**/*.mala"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "mala.reconnect",
+        "title": "Mala: 重新连接 LSP 服务器",
+        "category": "Mala"
+      },
+      {
+        "command": "mala.status",
+        "title": "Mala: 查看 LSP 客户端状态",
+        "category": "Mala"
+      },
+      {
+        "command": "mala.restartLsp",
+        "title": "Mala: 重启 LSP 服务器",
+        "category": "Mala"
+      },
+      {
+        "command": "mala.compile",
+        "title": "Mala: 编译",
+        "category": "Mala"
+      },
+      {
+        "command": "mala.compilerun",
+        "title": "Mala: 编译并运行",
+        "category": "Mala"
+      },
+      {
+        "command": "mala.run",
+        "title": "Mala: 直接运行",
+        "category": "Mala"
+      },
+      {
+        "command": "mala.runjit",
+        "title": "Mala: 直接运行 (JIT)",
+        "category": "Mala"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "mala.compile",
+          "when": "resourceLangId == mala",
+          "group": "navigation"
+        },
+        {
+          "command": "mala.compilerun",
+          "when": "resourceLangId == mala",
+          "group": "navigation"
+        },
+        {
+          "command": "mala.run",
+          "when": "resourceLangId == mala",
+          "group": "navigation"
+        },
+        {
+          "command": "mala.runjit",
+          "when": "resourceLangId == mala",
+          "group": "navigation"
+        }
+      ]
+    },
+    "languages": [
+      {
+        "id": "mala",
+        "aliases": [
+          "mala"
+        ],
+        "extensions": [
+          ".mala"
+        ]
+      }
+    ],
+    "themes": [
+      {
+        "label": "Mala Theme",
+        "uiTheme": "vs",
+        "path": "./mala-color-theme.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[mala]": {
+        "editor.semanticHighlighting.enabled": true
+      }
+    },
+    "iconThemes": [
+      {
+        "id": "mala-icon-theme",
+        "label": "Mala Icon Theme",
+        "path": "./mala-icon-theme.json"
+      }
+    ],
+    "configuration": {
+      "title": "Mala Runner",
+      "properties": {
+        "mala.toolchainRoot": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "编译器工具链的目录"
+        },
+        "mala.vmEnableJIT": {
+          "type": "boolean",
+          "default": "false",
+          "scope": "machine-overridable",
+          "description": "虚拟机开启 JIT"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "pnpm run package",
+    "compile": "webpack",
+    "watch": "webpack --watch",
+    "package": "webpack --mode production --devtool hidden-source-map",
+    "vsix": "pnpm vsce package --no-dependencies",
+    "compile-tests": "tsc -p . --outDir out",
+    "watch-tests": "tsc -p . -w --outDir out",
+    "pretest": "pnpm run compile-tests && pnpm run compile && pnpm run lint",
+    "lint": "eslint src",
+    "test": "vscode-test"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.10",
+    "@types/node": "24.x",
+    "@types/vscode": "^1.125.0",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.0.0",
+    "@vscode/vsce": "^4.0.0",
+    "eslint": "^10.5.0",
+    "ts-loader": "^9.6.2",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.61.1",
+    "webpack": "^5.107.2",
+    "webpack-cli": "^7.0.3"
+  },
+  "overrides": {
+    "diff": "^8.0.4",
+    "serialize-javascript": "^7.0.6"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^10.1.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yzrilyzr/libs.git"
+  }
+}

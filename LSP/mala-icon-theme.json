@@ -1,0 +1,10 @@
+{
+  "iconDefinitions": {
+    "mala-file": {
+      "iconPath": "./images/icon.png"
+    }
+  },
+  "fileExtensions": {
+    "mala": "mala-file"
+  }
+}

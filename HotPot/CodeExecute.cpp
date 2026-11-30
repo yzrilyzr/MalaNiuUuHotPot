@@ -27,6 +27,7 @@ using namespace yzrilyzr_hotpotvm;
 #define HOTPOTVM_DISPATCH_CODE_NO_TRAP -1
 #define HOTPOTVM_DISPATCH_CODE_UNEXPECTED -2
 #define HOTPOTVM_DISPATCH_CODE_INVALID_BASE_ID -3
+#define HOTPOTVM_DISPATCH_CODE_HAS_PROBLEM 1
 
 #include "CodeDebugCheck.hpp"
 
@@ -143,7 +144,7 @@ static __inline int HOTPOTVM_cas64(volatile LONG64 *a, LONG64 *expected, LONG64 
 static int32_t dispatchLoop(HotPotVM *const vmInstance, VMModule *module, const uint64_t globalEntry, uint8_t *const vm_mem_base, uint8_t *const stack_base, uint8_t *const tls_base,
                             const uint64_t vm_mem_size, const uint64_t stack_size, const uint64_t tls_size, uint64_t *const registers, VMFaultGuard *const guard);
 
-void HotPotVM::execCode(VMModule *entryModule, uint64_t globalEntry, const VMExecThreadParam &tenv) {
+int32_t HotPotVM::execCode(VMModule *entryModule, uint64_t globalEntry, const VMExecThreadParam &tenv) {
     // 活跃执行计数：后台冷页回收只在没有其他 VM 线程解释执行时进行。
     class ActiveExecScope {
        public:
@@ -196,6 +197,7 @@ void HotPotVM::execCode(VMModule *entryModule, uint64_t globalEntry, const VMExe
     if (dispatchCode != 0) {
         System::out.println(String("[VM] Dispatch exit with code: ") + dispatchCode);
     }
+    return dispatchCode;
 }
 
 static int32_t dispatchLoop(HotPotVM *const vmInstance, VMModule *module, const uint64_t globalEntry, uint8_t *const vm_mem_base, uint8_t *const stack_base, uint8_t *const tls_base,
@@ -216,6 +218,7 @@ static int32_t dispatchLoop(HotPotVM *const vmInstance, VMModule *module, const 
     // 设置线程栈的初始帧指针（0 表示顶层）
     sp = stack_size - 1;  // 栈顶指针从栈内存顶部开始
     fp = 0;               // 顶层帧指针为 0
+    bool hasExecProblem = false;
 
     PUSH_CALL(module->code_base + (module->code.length) - 1);
     PC_CHECK();
@@ -252,6 +255,7 @@ static int32_t dispatchLoop(HotPotVM *const vmInstance, VMModule *module, const 
 
 #ifdef UTIL_PLATFORM_WIN32
         } __except (vmSehFilter(GetExceptionInformation())) {
+            hasExecProblem = true;
             VM_FAULT_RECOVER();
             continue;  // 重新 arm 后从 trap_entry 继续 dispatch
         }
