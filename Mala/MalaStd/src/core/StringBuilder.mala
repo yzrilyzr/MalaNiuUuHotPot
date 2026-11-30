@@ -1,0 +1,237 @@
+// 可变字符串构建器（Java 语义）
+// 模板字符串与 String 的 + / * 由编译器 lowering 到本类：
+//   `a${x}b`  →  new StringBuilder().append(a).append(String.valueOf(x)).append(b).toString()
+//   s + x     →  同上（Java 语义：另一侧先 String.valueOf）
+//   s * n     →  StringBuilder.repeat(s, n)
+public class StringBuilder{
+	var codePoints: ArrayList<int>;
+	public StringBuilder(){
+		codePoints = new ArrayList<int>(16);
+	}
+	public StringBuilder(initialCapacity: int){
+		codePoints = new ArrayList<int>(initialCapacity);
+	}
+	public StringBuilder(s: String){
+		if(s == null){
+			codePoints = new ArrayList<int>(16);
+		}else {
+			// s.data() 严格来说是 class.array.name<int>（源码写 int[]，由编译器按
+			// std.properties 的 class.array.name 翻译成 int[] 引用类型）。
+			// ArrayList 没有接收 int[] 的构造器，旧代码
+			// new ArrayList<int>(s.data()) 会误绑到 ArrayList(int)，把对象引用当容量
+			// → 分配 9.7MB 垃圾。改为按 s.length 逐个拷贝 codepoint
+			//（data 的容量可能大于有效长度）。
+			codePoints = new ArrayList<int>(s.length);
+			const data: int[] = s.data();
+			var i: int = 0;
+			while(i < s.length){
+				codePoints.add(data[i]);
+				i += 1;
+			}
+		}
+	}
+	public static fn repeat(s: String, n: int): String{
+		var sb: StringBuilder = new StringBuilder();
+		var i: int = 0;
+		while(i < n){
+			sb.append(s);
+			i += 1;
+		}
+		return sb.toString();
+	}
+	public fn append(s: String): StringBuilder&{
+		if(s == null){
+			// Java 语义：追加 "null"
+			codePoints.add(110);
+			codePoints.add(117);
+			codePoints.add(108);
+			codePoints.add(108);
+			return this;
+		}
+		// 注意用 s.length：s.data() 是原始缓冲，容量可能大于有效长度
+		const n: int = s.length;
+		if(n <= 0){
+			return this;
+		}
+		const data: int[] = s.data();
+		for(var e: int in data){
+			codePoints.add(e);
+		}
+		return this;
+	}
+	public fn append(null): StringBuilder&{
+		append("null");
+		return this;
+	}
+	public fn append(s: Object): StringBuilder&{
+		append(s == null ? "null" : s.toString());
+		return this;
+	}
+	public fn append(v: int): StringBuilder&{
+		this.pushLong(cast<long>(v));
+		return this;
+	}
+	public fn append(v: long): StringBuilder&{
+		this.pushLong(v);
+		return this;
+	}
+	public fn append(v: char): StringBuilder&{
+		codePoints.add(v);
+		return this;
+	}
+	public fn append(v: byte): StringBuilder&{
+		this.pushLong(cast<long>(v));
+		return this;
+	}
+	public fn append(v: boolean): StringBuilder&{
+		if(v){
+			codePoints.add(116); // t
+			codePoints.add(114); // r
+			codePoints.add(117); // u
+			codePoints.add(101); // e
+		}else {
+			codePoints.add(102); // f
+			codePoints.add(97); // a
+			codePoints.add(108); // l
+			codePoints.add(115); // s
+			codePoints.add(101); // e
+		}
+		return this;
+	}
+	public fn append(v: float): StringBuilder&{
+		this.append(cast<double>(v));
+		return this;
+	}
+	public fn append(v: double): StringBuilder&{
+		var n: double = v;
+		// ---------- 1. NaN ----------
+		if(Math.isNaN(n)){
+			codePoints.add(78);
+			codePoints.add(97);
+			codePoints.add(78);
+			return this;
+		}
+		// ---------- 2. Infinity ----------
+		if(Math.isInfinite(n)){
+			if(n < 0.0)
+				codePoints.add(45);
+			// '-'
+			codePoints.add(73); // 'I'
+			codePoints.add(110); // 'n'
+			codePoints.add(102); // 'f'
+			codePoints.add(105); // 'i'
+			codePoints.add(110); // 'n'
+			codePoints.add(105); // 'i'
+			codePoints.add(116); // 't'
+			codePoints.add(121); // 'y'
+			return this;
+		}
+		// ---------- 3. 符号（含 -0.0） ----------
+		var isNegZero: bool = n == 0.0 && 1.0 / n < 0.0;
+		var isNeg: bool = n < 0.0 || isNegZero;
+		if(isNeg){
+			codePoints.add(45); // '-'
+			n = -n;
+		}
+		// ---------- 4. 零 ----------
+		if(n == 0.0){
+			codePoints.add(48);
+			codePoints.add(46);
+			codePoints.add(48);
+			return this;
+		}
+		// ---------- 5. 极值降级到简化格式 ----------
+		// 仅支持 |n| < 1e15（整数部分不超过 16 位，long 能放）
+		// 更大的数走简化科学计数法（不追求 Java 完全一致）
+		if(n >= 1e15){
+			appendScientificLarge(n);
+			return this;
+		}
+		// ---------- 6. 分离整数 / 小数 ----------
+		var ip: long = cast<long>(n);
+		var fp: double = n - cast<double>(ip);
+		// ---------- 7. 整数部分 ----------
+		this.pushLong(ip);
+		// ---------- 8. 小数部分（最短近似） ----------
+		codePoints.add(46); // '.'
+		if(fp == 0.0){
+			codePoints.add(48); // "x.0"
+			return this;
+		}
+		// 提取最多 17 位有效小数（double 的十进制往返上限）
+		var digits: int[] = new int[17];
+		var count: int = 0;
+		var remaining: double = fp;
+		while(remaining > 0.0 && count < 17){
+			remaining *= 10.0;
+			var d: int = cast<int>(remaining);
+			if(d >= 10)
+				d = 9;
+			// 防御性
+			digits[count] = d;
+			count += 1;
+			remaining -= cast<double>(d);
+			// ⭐ 近似"最短化"：剩余部分已经接近 0，说明后续位是浮点噪声
+			if(remaining < 1e-14)
+				break;
+		}
+		// 尾部去零
+		while(count > 1 && digits[count - 1] == 0){
+			count -= 1;
+		}
+		for(var i: int = 0; i < count; i++){
+			codePoints.add(48 + digits[i]);
+		}
+		return this;
+	}
+	public fn appendCodePoint(v: int): StringBuilder&{
+		codePoints.add(116);
+		return this;
+	}
+	public fn clear(): void{
+		codePoints.clear();
+	}
+	public fn isEmpty(): boolean{
+		return codePoints.isEmpty();
+	}
+	public fn length(): int{
+		return codePoints.size();
+	}
+	override fn toString(): String{
+		return new String(codePoints.toArray());
+	}
+	// TODO: 完整科学计数法格式化（Java Double.toString 对齐）；先提供可编译实现。
+	fn appendScientificLarge(n: double): void{
+		this.pushLong(cast<long>(n));
+	}
+	fn pushLong(v: long): void{
+		var n: long = v;
+		if(n < 0){
+			codePoints.add(45); // '-'
+		}
+		if(n == 0){
+			codePoints.add(48); // '0'
+			return;
+		}
+		const start: int = codePoints.size();
+		while(n != 0){
+			var d: long = n % 10;
+			if(d < 0)
+				d = -d;
+			// 负数余数转正（v < 0 时生效）
+			codePoints.add(48 + cast<int>(d));
+			n = n / 10;
+		}
+		// 低位先写入，原地反转
+		var i: int = start;
+		var j: int = codePoints.size() - 1;
+		while(i < j){
+			const t: int = codePoints[i];
+			codePoints[i] = codePoints[j];
+			codePoints[j] = t;
+			i += 1;
+			j -= 1;
+		}
+	}
+}
+export StringBuilder;

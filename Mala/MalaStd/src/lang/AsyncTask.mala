@@ -1,0 +1,19 @@
+// 异步语法糖入口（std.properties:70-77）
+// await f() → AsyncTask.getGlobalPool().post(f).get()
+public class AsyncTask{
+	private var pool: ThreadPoolExecutor;
+	public AsyncTask(): pool(new ThreadPoolExecutor()){}
+	public static fn getGlobalPool(): AsyncTask{
+		return new AsyncTask();
+	}
+	public static fn getPool(name: String): AsyncTask{
+		return new AsyncTask();
+	}
+	public fn post(task: () -> long): Future{
+		return pool.submit(task);
+	}
+	public fn execute(task: Runnable): void{
+		pool.execute(task);
+	}
+}
+export AsyncTask;

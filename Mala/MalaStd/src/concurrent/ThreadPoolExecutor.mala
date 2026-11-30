@@ -1,0 +1,46 @@
+// 简化线程池：每个任务一个 OS 线程（等价 Java cached thread pool 行为）。
+// 任务对象保存在 workers 数组里，避免 submit 返回后 Worker/Task 被 ARC 提前释放。
+public class ThreadPoolExecutor: ExecutorService{
+	private var workers: Worker[] = new Worker[1024];
+	private var count: long = 0L;
+	private volatile var closed: boolean = false;
+
+	public override fn execute(task: Runnable): void{
+		if(closed) throw new IllegalStateException("ExecutorService already shutdown");
+		this.spawn(new RunnableTask(task));
+	}
+	public override fn submit(task: () -> long): Future{
+		if(closed) throw new IllegalStateException("ExecutorService already shutdown");
+		var ft: FutureTask = new FutureTask(task);
+		this.spawn(ft);
+		return ft;
+	}
+	public override fn post(task: () -> long): Future{
+		return this.submit(task);
+	}
+	public fn spawn(task: Object): void{
+		var idx: long = __niuuu_atomic_add(cast<byte*>(&this.count), 1);
+		if(idx >= cast<long>(1024)) throw new IllegalStateException("too many tasks");
+		workers[cast<int>(idx)] = new Worker(task);
+		workers[cast<int>(idx)].start();
+	}
+	public override fn shutdown(): void{
+		closed = true;
+	}
+	public override fn isShutdown(): boolean{
+		return closed;
+	}
+	public override fn isTerminated(): boolean{
+		for(var i: int = 0; i < cast<int>(count); i++){
+			if(workers[i] != null && workers[i].isAlive()) return false;
+		}
+		return true;
+	}
+	public override fn awaitTermination(timeout: long): boolean{
+		for(var i: int = 0; i < cast<int>(count); i++){
+			if(workers[i] != null) workers[i].join();
+		}
+		return true;
+	}
+}
+export ThreadPoolExecutor;

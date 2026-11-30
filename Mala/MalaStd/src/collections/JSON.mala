@@ -1,0 +1,470 @@
+// JSON 运行库（对外方法名参照 sjf4j 的 JsonObject / JsonArray）
+//
+// 命名说明：sjf4j 的类名是 JsonObject / JsonArray，但编译器 AST Lowering 展开 JSON 字面量时
+// 硬编码生成 `new JSONObject()` / `new JSONArray()`（见 JsonTest.mala 的展开注释），标准库
+// 单方面改类名会直接破坏语法糖，因此**类名保持 JSONObject/JSONArray，方法名按 sjf4j 对齐**：
+//   get / getString / getInt / getLong / getDouble / getBoolean / getJsonObject / getJsonArray
+//   put / add / containsKey / size / isEmpty / remove / clear / toJson
+// sjf4j 的静态 `of(Object...)` 因 Mala 暂无可变参数，改由「无参构造 + 链式 put/add」承担，
+// 目标签名以注释形式保留在文件尾。
+//
+// 编译器与这份文件之间的契约（AST Lowering 展开 JSON 字面量时生成）：
+//   1. 无参构造：new JSONObject() / new JSONArray()
+//   2. 链式写入：put(key, value) / add(value) 返回自身（`this`）。
+//        {a: true, b: {c: [1,2,3]}}
+//          → new JSONObject().put("a", new Boolean(true))
+//                            .put("b", new JSONObject()
+//                                        .put("c", new JSONArray().add(new Integer(1))...))
+//   IR 阶段不认识 JSON：只按普通的 new + 链式方法调用生成代码。
+//
+// ---- 编译器问题记录（C-xx 索引见 worklog.md，开放项见 todo.md，留给编译器修复）----
+// [C-06] 不新增/修改任何接口方法（跨模块 VTable 槽会错位）。
+// [C-07] 模板内的 String/Object 相等比较重载分派不可靠，所以本文件**不使用** ArrayList /
+//        LinkedHashMap 等模板容器做底层存储（todo.md/malabehavior 描述的
+//        "LinkedHashMap<String,Object> / ArrayList<Object>" 目标形态因此暂以注释保留）。
+//        JSONObject/JSONArray 是非模板类，`keys[i] == key` 走全局
+//        operator==(String,String)，实测可用；改用平行数组后不依赖模板重载链。
+// [C-05] 虽非模板类，仍保留 ensureInit() 懒初始化，避免与模板容器同样的跨模块构造缺失风险。
+// [C-09] cast<Integer/Long/Double>(Object) 被误判为「基本类型 -> 装箱」转换，会把对象
+//        地址当成数值重新装箱（实测 42 -> 193751）。getInt/getLong/getDouble 因此改走
+//        toString() + parseXxx；依赖该 cast 的直取实现以注释保留在方法上方。
+//        cast<JSONObject>/cast<JSONArray>/cast<String>/cast<Boolean> 实测正常，保留直取。
+//
+// ARC 说明：父容器单向持有子容器（Object[] 元素槽由编译器 retain/release），
+// 子容器不回指父容器，因此不存在强引用环；clear()/remove() 都会把腾出的槽写回空白值，
+// 让编译器插入的 release 恰好执行一次。
+// sjf4j 的 JsonContainer.parent 回指若实现，必须用 WeakRef<JsonContainer> 打破环；
+// 该写法同时踩 C-01（独立模板类登记）与 C-03（嵌套 >> round-trip），目标形态注释在文件尾。
+// String 没有公开的「单码点 → String」构造，也没有 StringBuilder.append(char)；
+// 但 _StringData(arr,len) 与 String(_StringData,len) 都是同模块可见构造（StringBuilder.mala
+// 已有跨文件调用先例），因此用它拼出引号、反斜杠和任意码点，避开字符串字面量转义语法。
+// JSON 字符串字面量：加引号并按 JSON 规则转义 " \ \n \r \t
+fn jsonQuote(s: String): String{
+	var sb: StringBuilder = new StringBuilder();
+	var quote: String = String.valueOf('"');
+	var slash: String = String.valueOf('\\');
+	sb.append(quote);
+	if(s != null){
+		var i: int = 0;
+		while(i < s.length){
+			var cp: int = s.codePointAt(i);
+			if(cp == 34 || cp == 92){
+				sb.append(slash);
+				sb.append(cast<char>(cp));
+			}else if(cp == 10){
+				sb.append(slash);
+				sb.append("n");
+			}else if(cp == 13){
+				sb.append(slash);
+				sb.append("r");
+			}else if(cp == 9){
+				sb.append(slash);
+				sb.append("t");
+			}else {
+				sb.append(cast<char>(cp));
+			}
+			i += 1;
+		}
+	}
+	sb.append(quote);
+	return sb.toString();
+}
+// 单个 JSON 值 → 文本；递归分派到容器自身的 toJson()
+fn jsonValueToString(o: Object): String{
+	if(o == null){
+		return "null";
+	}
+	if(o instanceof String){
+		return jsonQuote(cast<String>(o));
+	}
+	if(o instanceof JSONObject){
+		return cast<JSONObject>(o).toJson();
+	}
+	if(o instanceof JSONArray){
+		return cast<JSONArray>(o).toJson();
+	}
+	if(o instanceof Boolean || o instanceof Integer || o instanceof Long || o instanceof Float || o instanceof Double || o instanceof Byte || o instanceof Short){
+		return o.toString();
+	}
+	return jsonQuote(o.toString());
+}
+public class JSONObject{
+	var keys: String[];
+	var values: Object[];
+	var count: int;
+	public JSONObject(){
+		this.init(8);
+	}
+	public fn clear(): void{
+		// 换掉整块数组：旧数组析构时逐槽 release 元素引用
+		keys = new String[8];
+		values = new Object[8];
+		count = 0;
+	}
+	public fn containsKey(key: String): boolean{
+		this.ensureInit();
+		return this.find(key) >= 0;
+	}
+	public fn get(key: String): Object{
+		this.ensureInit();
+		var at: int = this.find(key);
+		if(at < 0){
+			return null;
+		}
+		return values[at];
+	}
+	public fn getBoolean(key: String): Boolean{
+		var o: Object = this.get(key);
+		if(o == null){
+			return null;
+		}
+		if(o instanceof Boolean){
+			return cast<Boolean>(o);
+		}
+		if(o instanceof String){
+			return new Boolean(Boolean.parseBoolean(cast<String>(o)));
+		}
+		return cast<Boolean>(o);
+	}
+	public fn getDouble(key: String): Double{
+		var o: Object = this.get(key);
+		if(o == null){
+			return null;
+		}
+		if(o instanceof Integer || o instanceof Long || o instanceof Double || o instanceof Float || o instanceof Byte || o instanceof Short || o instanceof String){
+			return new Double(Double.parseDouble(o.toString()));
+		}
+		return null;
+	}
+	public fn getInt(key: String): Integer{
+		var o: Object = this.get(key);
+		if(o == null){
+			return null;
+		}
+		if(o instanceof Integer || o instanceof Long || o instanceof Double || o instanceof Float || o instanceof Byte || o instanceof Short || o instanceof String){
+			return new Integer(Integer.parseInt(o.toString()));
+		}
+		return null;
+	}
+	public fn getJsonArray(key: String): JSONArray{
+		var o: Object = this.get(key);
+		if(o == null){
+			return null;
+		}
+		if(o instanceof JSONArray){
+			return cast<JSONArray>(o);
+		}
+		return null;
+	}
+	public fn getJsonObject(key: String): JSONObject{
+		var o: Object = this.get(key);
+		if(o == null){
+			return null;
+		}
+		if(o instanceof JSONObject){
+			return cast<JSONObject>(o);
+		}
+		return null;
+	}
+	public fn getLong(key: String): Long{
+		var o: Object = this.get(key);
+		if(o == null){
+			return null;
+		}
+		if(o instanceof Integer || o instanceof Long || o instanceof Double || o instanceof Float || o instanceof Byte || o instanceof Short || o instanceof String){
+			return new Long(Long.parseLong(o.toString()));
+		}
+		return null;
+	}
+	public fn getString(key: String): String{
+		var o: Object = this.get(key);
+		if(o == null){
+			return null;
+		}
+		if(o instanceof String){
+			return cast<String>(o);
+		}
+		return o.toString();
+	}
+	public fn isEmpty(): boolean{
+		this.ensureInit();
+		return count == 0;
+	}
+	public fn put(key: String, value: Object): JSONObject{
+		this.ensureInit();
+		var at: int = this.find(key);
+		if(at >= 0){
+			values[at] = value;
+			return this;
+		}
+		if(count >= keys.length){
+			this.grow();
+		}
+		keys[count] = key;
+		values[count] = value;
+		count += 1;
+		return this;
+	}
+	public fn remove(key: String): Object{
+		this.ensureInit();
+		var at: int = this.find(key);
+		if(at < 0){
+			return null;
+		}
+		var old: Object = values[at];
+		// 从未写入过的末槽取空白值；删除后写回，触发编译器插入的 release
+		var blankKey: String = keys[count];
+		var blankVal: Object = values[count];
+		var i: int = at;
+		while(i < count - 1){
+			keys[i] = keys[i + 1];
+			values[i] = values[i + 1];
+			i += 1;
+		}
+		count -= 1;
+		keys[count] = blankKey;
+		values[count] = blankVal;
+		return old;
+	}
+	public fn size(): int{
+		this.ensureInit();
+		return count;
+	}
+	public fn toJson(): String{
+		this.ensureInit();
+		var sb: StringBuilder = new StringBuilder();
+		sb.append("{");
+		var i: int = 0;
+		while(i < count){
+			if(i > 0){
+				sb.append(", ");
+			}
+			sb.append(jsonQuote(keys[i]));
+			sb.append(": ");
+			sb.append(jsonValueToString(values[i]));
+			i += 1;
+		}
+		sb.append("}");
+		return sb.toString();
+	}
+	override fn toString(): String{
+		return this.toJson();
+	}
+	fn ensureInit(): void{
+		if(keys == null){
+			this.init(8);
+		}
+	}
+	fn find(key: String): int{
+		var i: int = 0;
+		while(i < count){
+			if(keys[i] == key){
+				return i;
+			}
+			i += 1;
+		}
+		return -1;
+	}
+	fn grow(): void{
+		var nc: int = keys.length * 2;
+		if(nc < 8){
+			nc = 8;
+		}
+		var nk: String[] = new String[nc];
+		var nv: Object[] = new Object[nc];
+		var i: int = 0;
+		while(i < count){
+			nk[i] = keys[i];
+			nv[i] = values[i];
+			i += 1;
+		}
+		keys = nk;
+		values = nv;
+	}
+	fn init(c: int): void{
+		keys = new String[c];
+		values = new Object[c];
+		count = 0;
+	}
+}
+public class JSONArray{
+	var values: Object[];
+	var count: int;
+	public JSONArray(){
+		this.init(8);
+	}
+	public fn add(value: Object): JSONArray{
+		this.ensureInit();
+		if(count >= values.length){
+			this.grow();
+		}
+		values[count] = value;
+		count += 1;
+		return this;
+	}
+	public fn clear(): void{
+		values = new Object[8];
+		count = 0;
+	}
+	public fn get(index: int): Object{
+		this.ensureInit();
+		return this.at(index);
+	}
+	public fn getBoolean(index: int): Boolean{
+		var o: Object = this.get(index);
+		if(o == null){
+			return null;
+		}
+		if(o instanceof Boolean){
+			return cast<Boolean>(o);
+		}
+		if(o instanceof String){
+			return new Boolean(Boolean.parseBoolean(cast<String>(o)));
+		}
+		return cast<Boolean>(o);
+	}
+	public fn getDouble(index: int): Double{
+		var o: Object = this.get(index);
+		if(o == null){
+			return null;
+		}
+		if(o instanceof Integer || o instanceof Long || o instanceof Double || o instanceof Float || o instanceof Byte || o instanceof Short || o instanceof String){
+			return new Double(Double.parseDouble(o.toString()));
+		}
+		return null;
+	}
+	public fn getInt(index: int): Integer{
+		var o: Object = this.get(index);
+		if(o == null){
+			return null;
+		}
+		if(o instanceof Integer || o instanceof Long || o instanceof Double || o instanceof Float || o instanceof Byte || o instanceof Short || o instanceof String){
+			return new Integer(Integer.parseInt(o.toString()));
+		}
+		return null;
+	}
+	public fn getJsonArray(index: int): JSONArray{
+		var o: Object = this.get(index);
+		if(o == null){
+			return null;
+		}
+		if(o instanceof JSONArray){
+			return cast<JSONArray>(o);
+		}
+		return null;
+	}
+	public fn getJsonObject(index: int): JSONObject{
+		var o: Object = this.get(index);
+		if(o == null){
+			return null;
+		}
+		if(o instanceof JSONObject){
+			return cast<JSONObject>(o);
+		}
+		return null;
+	}
+	public fn getLong(index: int): Long{
+		var o: Object = this.get(index);
+		if(o == null){
+			return null;
+		}
+		if(o instanceof Integer || o instanceof Long || o instanceof Double || o instanceof Float || o instanceof Byte || o instanceof Short || o instanceof String){
+			return new Long(Long.parseLong(o.toString()));
+		}
+		return null;
+	}
+	public fn getString(index: int): String{
+		var o: Object = this.get(index);
+		if(o == null){
+			return null;
+		}
+		if(o instanceof String){
+			return cast<String>(o);
+		}
+		return o.toString();
+	}
+	public fn isEmpty(): boolean{
+		this.ensureInit();
+		return count == 0;
+	}
+	public fn remove(index: int): Object{
+		this.ensureInit();
+		if(index < 0 || index >= count){
+			throw new IndexOutOfBoundsException("JSONArray.remove: out of range");
+		}
+		var old: Object = values[index];
+		var blank: Object = values[count];
+		var i: int = index;
+		while(i < count - 1){
+			values[i] = values[i + 1];
+			i += 1;
+		}
+		count -= 1;
+		values[count] = blank;
+		return old;
+	}
+	public fn size(): int{
+		this.ensureInit();
+		return count;
+	}
+	public fn toJson(): String{
+		this.ensureInit();
+		var sb: StringBuilder = new StringBuilder();
+		sb.append("[");
+		var i: int = 0;
+		while(i < count){
+			if(i > 0){
+				sb.append(", ");
+			}
+			sb.append(jsonValueToString(values[i]));
+			i += 1;
+		}
+		sb.append("]");
+		return sb.toString();
+	}
+	override fn toString(): String{
+		return this.toJson();
+	}
+	fn at(index: int): Object{
+		if(index < 0 || index >= count){
+			throw new IndexOutOfBoundsException("JSONArray.get: out of range");
+		}
+		return values[index];
+	}
+	fn ensureInit(): void{
+		if(values == null){
+			this.init(8);
+		}
+	}
+	fn grow(): void{
+		var nc: int = values.length * 2;
+		if(nc < 8){
+			nc = 8;
+		}
+		var nv: Object[] = new Object[nc];
+		var i: int = 0;
+		while(i < count){
+			nv[i] = values[i];
+			i += 1;
+		}
+		values = nv;
+	}
+	fn init(c: int): void{
+		values = new Object[c];
+		count = 0;
+	}
+}
+export { JSONObject, JSONArray };
+// ---- sjf4j 目标形态：编译器/语言能力补齐后启用（当前整体注释）----
+// [C-01]/[C-07] JSONObject 本质应是 LinkedHashMap<String,Object>，
+//                JSONArray 本质应是 ArrayList<Object>（malabehavior「JSON 字面量」）。
+//                但模板容器跨模块构造缺失（C-05）与相等比较分派（C-07）未修复前，
+//                用模板容器会给出错误结果，故当前用非模板平行数组实现。
+// [无可变参数] public static fn of(pairs: Object...): JSONObject{ ... }
+//              Mala 暂无可变参数，字面量只能逐条 put；签名待语言支持后启用。
+// [C-03] sjf4j 的 JsonContainer.parent 回指需要 WeakRef<JsonContainer> 打破 ARC 环：
+//              class JsonContainer{
+//              	var parent: WeakRef<JsonContainer>;
+//              	public fn getParent(): JsonContainer{ return parent.get(); }
+//              }
+//              嵌套模板 `>>` 的 round-trip 缺陷（C-03）修复后按此形态恢复。

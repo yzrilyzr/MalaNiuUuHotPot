@@ -1,0 +1,50 @@
+public class Random: RandomGenerator{
+	static const multiplier: long = 0x5DEECE66DL;
+	static const addend: long = 0xBL;
+	static const mask: long = (1L << 48) - 1L;
+	var seed: long;
+	var nextNextGaussian: double = 0.0;
+	var haveNextNextGaussian: boolean = false;
+	public Random(): seed(initialScramble(System.nanoTime())){}
+	public Random(s: long): seed(initialScramble(s)){}
+	public fn nextGaussian(): double{
+		if(haveNextNextGaussian){
+			haveNextNextGaussian = false;
+			return nextNextGaussian;
+		}
+		var v1: double = 0.0;
+		var v2: double = 0.0;
+		var s: double = 0.0;
+		while(true){
+			v1 = 2.0 * nextDouble() - 1.0;
+			v2 = 2.0 * nextDouble() - 1.0;
+			s = v1 * v1 + v2 * v2;
+			if(s < 1.0 && s != 0.0){
+				break;
+			}
+		}
+		const mult: double = Math.sqrt(-(2.0 * Math.log(s) / s));
+		nextNextGaussian = v2 * mult;
+		haveNextNextGaussian = true;
+		return v1 * mult;
+	}
+	// 只实现这一个核心方法！
+	override fn next(bits: int): int{
+		seed = seed * multiplier + addend & mask;
+		return cast<int>(seed >> 48 - bits);
+	}
+	// 接口默认方法不会随类一起导出到外部模块，这里显式转发/实现。
+	override fn nextDouble(): double{
+		const hi: long = cast<long>(next(26));
+		const lo: long = cast<long>(next(27));
+		const bits: long = (hi << 27) + lo;
+		return cast<double>(bits) / 9007199254740992.0;
+	}
+	override fn nextFloat(): float{
+		return cast<float>(next(24)) / 16777216.0f;
+	}
+	static fn initialScramble(s: long): long{
+		return (s ^ multiplier) & mask;
+	}
+}
+export Random;

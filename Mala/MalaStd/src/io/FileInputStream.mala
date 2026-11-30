@@ -1,0 +1,26 @@
+public class FileInputStream: InputStream{
+	var fd: FileHandle;
+	var avail: long;
+	public FileInputStream(path: String){
+		const fs: FileSystem = getDefaultFileSystem();
+		fd = fs.open(path, FsOpenMode.READ);
+		avail = fs.size(path);
+	}
+	~FileInputStream(){
+		close();
+	}
+	override fn available(): int{
+		if(avail > cast<long>(Integer.MAX_VALUE))
+			return Integer.MAX_VALUE;
+		return cast<int>(avail);
+	}
+	override fn close(): void{
+		fd.close();
+	}
+	override fn read(buf: byte[], off: int, len: int): int{
+		var readLen: int = fd.read(buf, off, len);
+		avail -= cast<long>(readLen);
+		return readLen;
+	}
+}
+export FileInputStream;

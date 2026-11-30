@@ -1,0 +1,31 @@
+// range() 区间迭代器（collections 辅助）。
+// 当前标准库只提供整数区间；Range 自身实现 Iterable<int>/Iterator<int>，
+// 避免独立模板迭代器类的跨模块 ClassMeta/嵌套模板问题。
+public class Range: Iterable<int>, Iterator<int>{
+	var from: int;
+	var to: int;
+	var step: int;
+	var cursor: int;
+	Range(f: int, t: int, s: int): from(f), to(t), step(s), cursor(f){}
+	override fn iterator(): Iterator<int>{
+		cursor = from;
+		return this;
+	}
+	override fn hasNext(): boolean{
+		if(step > 0){
+			return cursor < to;
+		}
+		return cursor > to;
+	}
+	override fn next(): int{
+		var v: int = cursor;
+		cursor = cursor + step;
+		return v;
+	}
+}
+export Range;
+
+public fn range(from: int, to: int, step: int = 1): Range{
+	return new Range(from, to, step);
+}
+export range;

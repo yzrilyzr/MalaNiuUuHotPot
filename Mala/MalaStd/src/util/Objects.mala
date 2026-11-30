@@ -1,0 +1,12 @@
+public class Objects{
+	public static fn equals(a: Object, b: Object): boolean{
+		return a == b || a != null && a.equals(b);
+	}
+	public static fn requireNonNull<T>(obj: T): T{
+		if(obj == null){
+			throw new NullPointerException();
+		}
+		return obj;
+	}
+}
+export Objects;

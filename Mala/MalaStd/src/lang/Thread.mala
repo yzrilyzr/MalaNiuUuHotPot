@@ -1,0 +1,100 @@
+public enum State: int{
+	NEW;
+	RUNNABLE;
+	BLOCKED;
+	WAITING;
+	TIMED_WAITING;
+	TERMINATED;
+}
+// OS 线程
+public class Thread{
+	volatile var threadID: NThreadHandle = 0L;
+	var runnable: Runnable;
+	var stackSize: long = 1024 * 1024;
+	var tlsSize: long = 1024 * 1024;
+	volatile var state: State = State.NEW;
+	volatile var interrupted: boolean;
+	volatile var name: String;
+	public Thread(): runnable(null){}
+	public Thread(r: Runnable): runnable(r){}
+	~Thread(){
+		if(state != State.TERMINATED){
+			print("[Warning]: Thread object destroy, calling join() for termination");
+			join();
+		}
+	}
+	public static fn currentThread(): Thread{
+		var t: Thread = new Thread();
+		t.threadID = _cccccccc_thread_current_id();
+		return t;
+	}
+	public static fn sleep(millis: long): void{
+		_cccccccc_thread_sleep(millis, 0);
+	}
+	public static fn sleep(millis: long, nanos: int): void{
+		_cccccccc_thread_sleep(millis, nanos);
+	}
+	public static fn yield(): void{
+		_cccccccc_thread_yield();
+	}
+	public fn getName(): String{
+		return name;
+	}
+	public fn getState(): State{
+		return state;
+	}
+	public fn interrupt(){
+		if(this != Thread.currentThread()){
+			// thread may be blocked in an I/O operation
+			{
+				// var lock=new interruptLock
+				/*var b: Interruptible = nioBlocker;
+				if(b != null){
+					interrupted = true;
+					interrupt0(); // inform VM of interrupt
+					b.interrupt(this);
+					return;
+				}*/
+			}
+		}
+		interrupted = true;
+		//interrupt0(); // inform VM of interrupt
+	}
+	public fn join(): void{
+		if(state == State.TERMINATED){
+			return;
+		}
+		if(state == State.NEW){
+			throw new IllegalStateException("Thread not started");
+		}
+		// millis/nanos 传 0：等待线程结束（语义由 malaruntime 的 join 实现约定）
+		_cccccccc_thread_join(threadID, 0L, 0L);
+		threadID = 0L;
+		state = State.TERMINATED;
+	}
+	public fn run(): void{
+		// 子线程不在这里写 TERMINATED：此时宿主 execCode/线程对象尚未真正退出。
+		// TERMINATED 只由 join() 在 _cccccccc_thread_join 成功返回后设置，
+		// 避免调用方看到 TERMINATED 后销毁对象，而子线程仍在使用 this。
+		state = State.RUNNABLE;
+		runnable();
+	}
+	public fn setName(name: String): void{
+		if(name == null){
+			throw new NullPointerException("name cannot be null");
+		}
+		this.name = name;
+		if(Thread.currentThread() == this){
+			var bytes = name.getBytes();
+			_cccccccc_thread_set_name(threadID, bytes.data(), bytes.length);
+		}
+	}
+	public fn start(): void{
+		if(state != State.NEW){
+			throw new IllegalStateException("Thread already started");
+		}
+		state = State.RUNNABLE;
+		threadID = _cccccccc_thread_spawn(cast<long>(&this.run), cast<int>(stackSize), cast<int>(tlsSize), cast<long>(this));
+	}
+}
+export { Thread, State };

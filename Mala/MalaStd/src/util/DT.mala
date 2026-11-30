@@ -1,0 +1,36 @@
+// DT：对应 yzrutil 的 util/DT.h（帧间隔计时，单位毫秒）。
+public class DT{
+	var time: long = 0;
+	public fn deltaTime(): float{
+		if(time == 0){
+			time = System.nanoTime();
+			return 0;
+		}
+		return cast<float>((System.nanoTime() - time) / 1000000f);
+	}
+	public fn getAndSetDeltaTime(): float{
+		var dt: float = deltaTime();
+		set();
+		return dt;
+	}
+	public fn isDeltaTime(dts: float): boolean{
+		return deltaTime() > dts;
+	}
+	public fn isDeltaTimeAndSet(dts: float): boolean{
+		if(deltaTime() > dts){
+			set();
+			return true;
+		}
+		return false;
+	}
+	public fn reset(): void{
+		time = 0;
+	}
+	public fn set(): void{
+		time = System.nanoTime();
+	}
+	public fn setOffset(offset: long): void{
+		time = System.nanoTime() + offset * 1000000L;
+	}
+}
+export DT;

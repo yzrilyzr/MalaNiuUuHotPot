@@ -1,0 +1,197 @@
+// java.util.LinkedHashMap 风格（按 Java API 命名）。
+// 底层为平行 K[]/V[] 线性表：模板单态化后每种 K/V 一份代码，
+// 不依赖统一 Object.hashCode，也不引入模板节点对象/回指环。
+public class LinkedHashMap<K, V>: Map<K, V>{
+	var keys: K[];
+	var values: V[];
+	var count: int;
+	public LinkedHashMap(){
+		this.init(10);
+	}
+	public LinkedHashMap(initialCapacity: int){
+		var c: int = initialCapacity;
+		if(c < 1){
+			c = 10;
+		}
+		this.init(c);
+	}
+	public fn clear(): void{
+		this.ensureInit();
+		var c: int = keys.length - 1;
+		if(c < 1){
+			c = 10;
+		}
+		this.init(c);
+	}
+	public fn containsKey(key: K): boolean{
+		this.ensureInit();
+		return this.indexOf(key) >= 0;
+	}
+	public fn containsValue(value: V): boolean{
+		this.ensureInit();
+		var i: int = 0;
+		while(i < count){
+			if(values[i] == value){
+				return true;
+			}
+			i += 1;
+		}
+		return false;
+	}
+	public fn get(key: K): V{
+		this.ensureInit();
+		var i: int = this.indexOf(key);
+		if(i < 0){
+			return this.blankValue();
+		}
+		return values[i];
+	}
+	public fn getFirst(): V{
+		this.ensureInit();
+		if(count == 0){
+			return this.blankValue();
+		}
+		return values[0];
+	}
+	public fn getLast(): V{
+		this.ensureInit();
+		if(count == 0){
+			return this.blankValue();
+		}
+		return values[		count - 1];
+	}
+	public fn getOrDefault(key: K, defaultValue: V): V{
+		this.ensureInit();
+		var i: int = this.indexOf(key);
+		if(i < 0){
+			return defaultValue;
+		}
+		return values[i];
+	}
+	public fn isEmpty(): boolean{
+		this.ensureInit();
+		return count == 0;
+	}
+	public fn keySet(): K[]{
+		this.ensureInit();
+		var out: K[] = new K[count];
+		var i: int = 0;
+		while(i < count){
+			out[i] = keys[i];
+			i += 1;
+		}
+		return out;
+	}
+	public fn put(key: K, value: V): V{
+		this.ensureInit();
+		var i: int = this.indexOf(key);
+		if(i >= 0){
+			var old: V = values[i];
+			values[i] = value;
+			return old;
+		}
+		this.ensureCapacity(count + 1);
+		keys[count] = key;
+		values[count] = value;
+		count += 1;
+		return this.blankValue();
+	}
+	public fn putIfAbsent(key: K, value: V): V{
+		this.ensureInit();
+		var i: int = this.indexOf(key);
+		if(i >= 0){
+			return values[i];
+		}
+		return this.put(key, value);
+	}
+	public fn remove(key: K): V{
+		this.ensureInit();
+		var i: int = this.indexOf(key);
+		if(i < 0){
+			return this.blankValue();
+		}
+		var old: V = values[i];
+		var bk: K = this.blankKey();
+		var bv: V = this.blankValue();
+		var j: int = i;
+		while(j < count - 1){
+			keys[j] = keys[j + 1];
+			values[j] = values[j + 1];
+			j += 1;
+		}
+		count -= 1;
+		keys[count] = bk;
+		values[count] = bv;
+		return old;
+	}
+	public fn replace(key: K, value: V): V{
+		this.ensureInit();
+		var i: int = this.indexOf(key);
+		if(i < 0){
+			return this.blankValue();
+		}
+		var old: V = values[i];
+		values[i] = value;
+		return old;
+	}
+	public fn size(): int{
+		this.ensureInit();
+		return count;
+	}
+	public fn values(): V[]{
+		this.ensureInit();
+		var out: V[] = new V[count];
+		var i: int = 0;
+		while(i < count){
+			out[i] = values[i];
+			i += 1;
+		}
+		return out;
+	}
+	fn blankKey(): K{
+		return keys[		keys.length - 1];
+	}
+	fn blankValue(): V{
+		return values[		values.length - 1];
+	}
+	fn ensureCapacity(minCapacity: int): void{
+		if(minCapacity < keys.length){
+			return;
+		}
+		var cap: int = keys.length * 2;
+		if(cap <= minCapacity){
+			cap = minCapacity + 1;
+		}
+		var nk: K[] = new K[cap];
+		var nv: V[] = new V[cap];
+		var i: int = 0;
+		while(i < count){
+			nk[i] = keys[i];
+			nv[i] = values[i];
+			i += 1;
+		}
+		keys = nk;
+		values = nv;
+	}
+	fn ensureInit(): void{
+		if(keys == null){
+			this.init(10);
+		}
+	}
+	fn indexOf(key: K): int{
+		var i: int = 0;
+		while(i < count){
+			if(keys[i] == key){
+				return i;
+			}
+			i += 1;
+		}
+		return -1;
+	}
+	fn init(c: int): void{
+		keys = new K[c + 1];
+		values = new V[c + 1];
+		count = 0;
+	}
+}
+export LinkedHashMap;

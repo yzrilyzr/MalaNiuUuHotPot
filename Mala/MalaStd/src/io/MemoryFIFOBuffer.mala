@@ -1,0 +1,145 @@
+public class MemoryFIFOBuffer: DuplexStream{
+	private static const DEFAULT_CAPACITY: int = 1024;
+	private static const MAX_CAPACITY: int = Integer.MAX_VALUE - 8;
+	private var buffer: byte[];
+	private var writePointer: int = 0;
+	private var readPointer: int = 0;
+	private var writeSize: long;
+	private var readSize: long;
+	private var mark: int;
+	private var markSize: long;
+	public MemoryFIFOBuffer(){
+		this(DEFAULT_CAPACITY);
+	}
+	public MemoryFIFOBuffer(initialCapacity: int){
+		if(initialCapacity <= 0){
+			throw new IllegalArgumentException("Initial capacity must be positive");
+		}
+		this.buffer = new byte[initialCapacity];
+	}
+	public MemoryFIFOBuffer(src: byte[]){
+		this(src.length);
+		System.arraycopy(src, 0, buffer, 0, src.length);
+		writePointer += src.length;
+		writeSize += src.length;
+	}
+	public fn compact(): void{
+		var available: int = available();
+		System.arraycopy(buffer, readPointer, buffer, 0, available);
+		readPointer = 0;
+		writePointer = available;
+	}
+	public fn getReadSize(): long{
+		return readSize;
+	}
+	public fn getWriteSize(): long{
+		return writeSize;
+	}
+	public fn resetBuffer(): void{
+		readPointer = writePointer = 0;
+		writeSize = readSize = 0;
+	}
+	public fn resetCounter(): void{
+		writeSize = readSize = 0;
+	}
+	public fn resetPointer(): void{
+		readPointer = writePointer = 0;
+	}
+	public fn toByteArray(): byte[]{
+		return Arrays.copyOfRange(buffer, readPointer, writePointer);
+	}
+	public fn writeTo(os: OutputStream): void{
+		if(available() <= 0)
+			return;
+		var avail: int = available();
+		os.write(buffer, readPointer, avail);
+		readPointer += avail;
+		readSize += avail;
+		compact();
+	}
+	public fn writeTo(os: DataOutput): void{
+		if(available() <= 0)
+			return;
+		var avail: int = available();
+		os.write(buffer, readPointer, avail);
+		readPointer += avail;
+		readSize += avail;
+		compact();
+	}
+	override fn available(): int{
+		return writePointer - readPointer;
+	}
+	override fn close(): void{}
+	override fn flush(): void{}
+	override fn mark(readlimit: int): void{
+		mark = readPointer;
+		markSize = readSize;
+	}
+	override fn markSupported(): boolean{
+		return true;
+	}
+	override fn read(buf: byte[]): int{
+		return read(buf, 0, buf.length);
+	}
+	override fn read(buf: byte[], offset: int, length: int): int{
+		if(buf == null)
+			throw new NullPointerException();;
+		if(offset < 0 || length < 0 || offset + length > buf.length){
+			throw new IndexOutOfBoundsException();
+		}
+		length = Math.min(available(), length);
+		System.arraycopy(buffer, readPointer, buf, offset, length);
+		readPointer += length;
+		readSize += length;
+		return length;
+	}
+	override fn read(): int{
+		if(available() == 0)
+			return -1;
+		var b: int = buffer[readPointer];
+		readPointer += 1;
+		readSize += 1;
+		return b & 0xff;
+	}
+	override fn reset(): void{
+		readPointer = mark;
+		readSize = markSize;
+	}
+	override fn skip(n: long): long{
+		var available: int = available();
+		n = Math.min(available, n);
+		readPointer += n;
+		readSize += n;
+		return n;
+	}
+	override fn write(buf: byte[]): void{
+		write(buf, 0, buf.length);
+	}
+	override fn write(buf: byte[], offset: int, length: int): void{
+		if(buf == null)
+			throw new NullPointerException();;
+		if(offset < 0 || length < 0 || offset + length > buf.length){
+			throw new IndexOutOfBoundsException();
+		}
+		ensureCapacity(writePointer + length);
+		System.arraycopy(buf, offset, buffer, writePointer, length);
+		writePointer += length;
+		writeSize += length;
+	}
+	override fn write(b: int): void{
+		ensureCapacity(writePointer + 1);
+		buffer[writePointer] = cast<byte>(b & 0xff);
+		writePointer += 1;
+		writeSize += 1;
+	}
+	private fn ensureCapacity(minCapacity: int): void{
+		if(minCapacity > MAX_CAPACITY){
+			throw new OutOfMemoryError("Required capacity too large");
+		}
+		var oldCapacity: int = buffer.length;
+		if(minCapacity > oldCapacity){
+			var newCapacity: int = Math.max(minCapacity, oldCapacity + (oldCapacity >> 1)); // 增长50%
+			buffer = Arrays.copyOf(buffer, newCapacity);
+		}
+	}
+}

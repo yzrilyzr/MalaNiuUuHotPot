@@ -1,0 +1,2 @@
+interface Comparator<T>{}
+interface Comparable<T>{}

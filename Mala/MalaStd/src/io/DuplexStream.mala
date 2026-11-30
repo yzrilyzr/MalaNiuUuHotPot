@@ -1,0 +1,4 @@
+public interface DuplexStream: InputStream, OutputStream{
+	override virtual fn close(){}
+}
+export DuplexStream;

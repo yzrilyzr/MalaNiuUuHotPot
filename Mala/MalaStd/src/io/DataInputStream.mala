@@ -1,0 +1,73 @@
+// Java API 风格的 DataInputStream。VEC/二进制文件统一通过它读取，
+// 不再在 VECfile 内部手写 readInt/readFloat/readUTF。
+public class DataInputStream{
+	var input: InputStream;
+	public DataInputStream(data: byte[]){
+		input = new MemoryFIFOBuffer(data);
+	}
+	public DataInputStream(stream: InputStream){
+		input = stream;
+	}
+	public fn available(): int{
+		return input.available();
+	}
+	public fn close(): void{
+		input.close();
+	}
+	public fn readBoolean(): boolean{
+		const b: byte[] = new byte[1];
+		readFully(b);
+		return b[0] != 0;
+	}
+	public fn readByte(): byte{
+		const b: byte[] = new byte[1];
+		readFully(b);
+		return b[0];
+	}
+	public fn readFloat(): float{
+		return Float.intBitsToFloat(readInt());
+	}
+	public fn readFully(b: byte[]){
+		readFully(b, 0, b.length);
+	}
+	public fn readFully(b: byte[], off: int, len: int){
+		var n: int = 0;
+		while(n < len){
+			const count: int = input.read(b, off + n, len - n);
+			if(count <= 0){
+				throw new IOException("DataInputStream: unexpected EOF");
+			}
+			n += count;
+		}
+	}
+	public fn readInt(): int{
+		const b: byte[] = new byte[4];
+		readFully(b);
+		return b[0] << 24 | (b[1] & 0xff) << 16 | (b[2] & 0xff) << 8 | b[3] & 0xff;
+	}
+	public fn readLong(): long{
+		var v: long = 0L;
+		for(var i: int = 0; i < 8; i++){
+			v = v << 8 | cast<long>(readUnsignedByte());
+		}
+		return v;
+	}
+	public fn readShort(): int{
+		const b: byte[] = new byte[2];
+		readFully(b);
+		return b[0] << 8 | b[1] & 0xff;
+	}
+	public fn readUTF(): String{
+		const len: int = readUnsignedShort();
+		const b: byte[] = new byte[len];
+		readFully(b);
+		return new String(b, StringEncoding.UTF_8);
+	}
+	public fn readUnsignedByte(): int{
+		return readByte() & 0xff;
+	}
+	public fn readUnsignedShort(): int{
+		return readShort() & 0xffff;
+	}
+}
+export DataInputStream;

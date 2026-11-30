@@ -1,0 +1,24 @@
+public class FileOutputStream: OutputStream{
+	var fd: FileHandle;
+	public FileOutputStream(path: String, append: boolean = false){
+		const fs: FileSystem = getDefaultFileSystem();
+		var mode: FsOpenMode = FsOpenMode.CREATE | FsOpenMode.WRITE;
+		if(append){
+			mode |= FsOpenMode.APPEND;
+		}else {
+			mode |= FsOpenMode.TRUNCATE;
+		}
+		fd = fs.open(path, mode);
+	}
+	~FileOutputStream(){
+		close();
+	}
+	override fn close(): void{
+		fd.close();
+	}
+	override fn flush(): void{}
+	override fn write(buf: byte[], off: int, len: int): void{
+		fd.write(buf, off, len);
+	}
+}
+export FileInputStream;

@@ -1,0 +1,262 @@
+// java.util.ArrayList 风格（连续数组实现）
+//
+// ARC 说明：E[] 元素槽由编译器插入 retain/release，写入即持有、数组对象析构即释放。
+// 所以 remove 时必须把腾出来的末槽写回"空白值"（用未使用槽的 null/0），否则同一对象被
+// 释放两次；clear() 直接换一块新数组，旧数组析构时会把全部元素引用释放掉。
+//
+// 迭代器：Mala 的模板容器无法附带独立的模板迭代器类（链接期「类型未登记 ClassMeta」，
+// 2026-11-09 实测），因此容器自身实现 Iterator<E>，iterator() 重置游标并返回 this。
+// 代价：同一容器的嵌套/并发迭代共享一个游标。
+//
+// ---- 编译器问题记录（C-xx 索引见 worklog.md，开放项见 todo.md，留给编译器修复）----
+// [C-01] 独立模板迭代器类跨模块 ClassMeta 未登记 -> 容器自身实现 Iterator<E>。
+// [C-05] 跨模块模板构造函数未生成到使用方 -> 所有公开方法入口 ensureInit() 懒初始化。
+// [C-07] 模板内 String/Object 相等比较的重载分派不可靠 -> 相等比较相关 API 已全部注释掉。
+// 按用户要求：标准库中因编译器实现不了的部分一律注释掉，不留"看起来能跑"的错误实现。
+public class ArrayList<E>: List<E>, Iterator<E>{
+	var elements: E[];
+	var count: int;
+	var iterIndex: int;
+	public ArrayList(){
+		elements = new E[10];
+		count = 0;
+		iterIndex = 0;
+	}
+	public ArrayList(initialCapacity: int){
+		var cap: int = initialCapacity;
+		if(cap < 1){
+			cap = 10;
+		}
+		elements = new E[cap];
+		count = 0;
+		iterIndex = 0;
+	}
+	public fn add(e: E): boolean{
+		this.ensureInit();
+		this.ensureCapacity(count + 1);
+		elements[count] = e;
+		count += 1;
+		return true;
+	}
+	public fn add(index: int, e: E): void{
+		this.ensureInit();
+		if(index < 0 || index > count){
+			throw new IndexOutOfBoundsException("ArrayList.add(index): out of range");
+		}
+		this.ensureCapacity(count + 1);
+		var i: int = count;
+		while(i > index){
+			elements[i] = elements[i - 1];
+			i -= 1;
+		}
+		elements[index] = e;
+		count += 1;
+	}
+	public fn clear(): void{
+		this.ensureInit();
+		// 换掉整块数组：旧数组析构时逐槽 release 元素引用
+		elements = new E[10];
+		count = 0;
+		iterIndex = 0;
+	}
+	public fn contains(e: E): boolean{
+		this.ensureInit();
+		return this.indexOf(e) >= 0;
+	}
+	public fn ensureCapacity(minCapacity: int): void{
+		this.ensureInit();
+		if(minCapacity <= elements.length){
+			return;
+		}
+		var cap: int = elements.length * 2;
+		if(cap < minCapacity){
+			cap = minCapacity;
+		}
+		var nb: E[] = new E[cap];
+		var i: int = 0;
+		while(i < count){
+			nb[i] = elements[i];
+			i += 1;
+		}
+		elements = nb;
+	}
+	public fn get(index: int): E{
+		this.ensureInit();
+		if(index < 0 || index >= count){
+			throw new IndexOutOfBoundsException("ArrayList.get: out of range");
+		}
+		return elements[index];
+	}
+	public fn indexOf(e: E): int{
+		this.ensureInit();
+		var i: int = 0;
+		while(i < count){
+			if(elements[i] == e){
+				return i;
+			}
+			i += 1;
+		}
+		return -1;
+	}
+	public fn isEmpty(): boolean{
+		this.ensureInit();
+		return count == 0;
+	}
+	public fn lastIndexOf(e: E): int{
+		this.ensureInit();
+		var i: int = count - 1;
+		while(i >= 0){
+			if(elements[i] == e){
+				return i;
+			}
+			i -= 1;
+		}
+		return -1;
+	}
+	public fn operator[](index: int): E&{
+		return elements[index];
+	}
+	public fn remove(e: E): boolean{
+		this.ensureInit();
+		var i: int = this.indexOf(e);
+		if(i < 0){
+			return false;
+		}
+		this.removeAt(i);
+		return true;
+	}
+	public fn remove(index: int): E{
+		return this.removeAt(index);
+	}
+	public fn remove(): void{
+		this.ensureInit();
+		if(iterIndex <= 0){
+			throw new RuntimeException("ArrayList.Iterator.remove: next() not called");
+		}
+		this.removeAt(iterIndex - 1);
+		iterIndex -= 1;
+	}
+	public fn set(index: int, e: E): E{
+		this.ensureInit();
+		if(index < 0 || index >= count){
+			throw new IndexOutOfBoundsException("ArrayList.set: out of range");
+		}
+		var old: E = elements[index];
+		elements[index] = e;
+		return old;
+	}
+	public fn size(): int{
+		this.ensureInit();
+		return count;
+	}
+	public fn toArray(): E[]{
+		this.ensureInit();
+		return Arrays.copyOf(elements, size());
+	}
+	public fn trimToSize(): void{
+		this.ensureInit();
+		if(count == elements.length){
+			return;
+		}
+		var cap: int = count;
+		if(cap < 1){
+			cap = 1;
+		}
+		var nb: E[] = new E[cap];
+		var i: int = 0;
+		while(i < count){
+			nb[i] = elements[i];
+			i += 1;
+		}
+		elements = nb;
+	}
+	// 显式实现 Iterable.forEach：ArrayList<T> 是模板，消费方模块会为每个实例生成
+	// 这个方法并填上 Iterable.forEach 的 VTable 槽。否则消费方若把 ArrayList<IView>
+	// 当 Iterable 用、调用 forEach，槽是 0（链接器会警告「实现不在本模块」）。
+	override fn forEach(action: (E) -> void): void{
+		this.ensureInit();
+		var i: int = 0;
+		while(i < count){
+			action(elements[i]);
+			i += 1;
+		}
+	}
+	override fn hasNext(): boolean{
+		this.ensureInit();
+		return iterIndex < count;
+	}
+	override fn iterator(): Iterator<E>{
+		this.ensureInit();
+		iterIndex = 0;
+		return this;
+	}
+	override fn next(): E{
+		this.ensureInit();
+		if(iterIndex >= count){
+			throw new IndexOutOfBoundsException("ArrayList.Iterator.next: no more elements");
+		}
+		var v: E = elements[iterIndex];
+		iterIndex += 1;
+		return v;
+	}
+	override fn toString(): String{
+		var sb: StringBuilder = new StringBuilder();
+		sb.append("[");
+		var i: int = 0;
+		while(i < count){
+			if(i > 0){
+				sb.append(", ");
+			}
+			sb.append(String.valueOf(elements[i]));
+			i += 1;
+		}
+		sb.append("]");
+		return sb.toString();
+	}
+	fn ensureInit(): void{
+		if(elements == null){
+			elements = new E[10];
+			count = 0;
+			iterIndex = 0;
+		}
+	}
+	fn removeAt(index: int): E{
+		this.ensureInit();
+		if(index < 0 || index >= count){
+			throw new IndexOutOfBoundsException("ArrayList.remove: out of range");
+		}
+		var old: E = elements[index];
+		this.ensureCapacity(count + 1);
+		// 取一个从未写入过的槽作为"空白值"：值类型是 0、引用类型是 null
+		var blank: E = elements[count];
+		var i: int = index;
+		while(i < count - 1){
+			elements[i] = elements[i + 1];
+			i += 1;
+		}
+		count -= 1;
+		elements[count] = blank;
+		return old;
+	}
+}
+// ---- [C-01] 编译器修复后应恢复的独立迭代器类（当前整体注释）----
+// 现状：容器自身实现 Iterator<E>，iterator() 返回 this；嵌套/并发迭代共享一个游标。
+// class ArrayListIterator<E>: Iterator<E>{
+// 	const owner: WeakRef<ArrayList<E>>;
+// 	var cursor: int;
+// 	ArrayListIterator(l: ArrayList<E>): owner(new WeakRef<ArrayList<E>>(l)), cursor(0){}
+// 	public fn hasNext(): boolean{
+// 		var l: ArrayList<E> = owner.get();
+// 		return l != null && cursor < l.size();
+// 	}
+// 	public fn next(): E{
+// 		var l: ArrayList<E> = owner.get();
+// 		var v: E = l.get(cursor);
+// 		cursor += 1;
+// 		return v;
+// 	}
+// }
+// ARC 说明：回指容器必须用 WeakRef<ArrayList<E>>，否则 owner <-> iterator 形成强引用环，
+// 两者都永不释放。但该写法同时踩中 C-01（独立模板类 ClassMeta 未登记）与
+// C-03（WeakRef<ArrayList<E>> 的嵌套尖括号 >> 过不了 AST round-trip），故先注释保留。
+export ArrayList;

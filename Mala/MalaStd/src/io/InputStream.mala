@@ -1,0 +1,61 @@
+public interface InputStream{
+	virtual fn available(): int{
+		return 0;
+	}
+	virtual fn close();
+	virtual fn mark(readlimit: int){}
+	virtual fn markSupported(): boolean{
+		return false;
+	}
+	virtual fn read(): int{
+		const arr: byte[1];
+		read(arr);
+		return arr[0] & 0xff;
+	}
+	virtual fn read(buf: byte[]): int{
+		return read(buf, 0, buf.length);
+	}
+	virtual fn read(buf: byte[], off: int, len: int): int{
+		Arrays.checkFromIndexSize(off, len, buf.length);
+		if(len == 0){
+			return 0;
+		}
+		var c: int = read();
+		if(c == -1){
+			return -1;
+		}
+		buf[off] = cast<byte>(c);
+		var i: int = 1;
+		try{
+			for(; i < len; i++){
+				c = read();
+				if(c == -1){
+					break;
+				}
+				buf[off + i] = cast<byte>(c);
+			}
+		}catch(ee: IOException){}
+		return i;
+	}
+	virtual fn reset(){
+		throw new IOException("mark/reset not supported");
+	}
+	virtual fn skip(n: long): long{
+		var remaining: long = n;
+		var nr: int;
+		if(n <= 0){
+			return 0;
+		}
+		var size: int = cast<int>(Math.min(2048, remaining));
+		var skipBuffer: byte[] = new byte[size];
+		while(remaining > 0){
+			nr = read(skipBuffer, 0, cast<int>(Math.min(size, remaining)));
+			if(nr < 0){
+				break;
+			}
+			remaining -= nr;
+		}
+		return n - remaining;
+	}
+}
+export InputStream;

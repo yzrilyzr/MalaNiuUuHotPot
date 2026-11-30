@@ -1,0 +1,44 @@
+// 文件工具类
+// 单例默认 fs（由宿主在 VM 初始化时注册）
+public class Files{
+	public static fn delete(path: String, recursive: boolean = false, fs: FileSystem = getDefaultFileSystem()): boolean{
+		return false;
+	}
+	public static fn read(path: String, fs: FileSystem = getDefaultFileSystem()): byte[]{
+		if(!fs.exists(path)){
+			print("File not exist: " + path);
+			return null;
+		}
+		var h = fs.open(path, FsOpenMode.READ);
+		try{
+			var baos: MemoryFIFOBuffer = new MemoryFIFOBuffer();
+			var buf: byte[1024];
+			var i: int;
+			while((i = h.read(buf, 0, buf.length)) != -1){
+				baos.write(buf, 0, i);
+			}
+			return baos.toByteArray();
+		}catch(e: Exception){
+			print("Exception in read: " + e.getMessage());
+		}
+		return null;
+	}
+	public static fn readString(path: String, encoding: StringEncoding = StringEncoding.UTF_8): String{
+		var arr: byte[] = read(path);
+		if(arr == null)
+			return null;
+		return new String(arr, encoding);
+	}
+	public static fn write(path: String, data: String, encoding: StringEncoding = StringEncoding.UTF_8){
+		write(path, data.getBytes(encoding));
+	}
+	public static fn write(path: String, data: byte[], fs: FileSystem = getDefaultFileSystem()){
+		var h = fs.open(path, FsOpenMode.CREATE | FsOpenMode.WRITE | FsOpenMode.TRUNCATE);
+		try{
+			h.write(data, 0, data.length);
+		}catch(e: Exception){
+			print("Exception in write: " + e.getMessage());
+		}
+	}
+}
+export Files;

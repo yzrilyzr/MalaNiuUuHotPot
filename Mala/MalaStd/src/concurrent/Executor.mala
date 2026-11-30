@@ -1,0 +1,4 @@
+public interface Executor{
+	virtual fn execute(task: Runnable): void;
+}
+export Executor;

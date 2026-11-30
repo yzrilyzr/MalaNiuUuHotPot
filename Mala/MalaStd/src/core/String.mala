@@ -1,0 +1,452 @@
+public enum StringEncoding: int{
+	US_ASCII;
+	ISO_8859_1;
+	UTF_8;
+	UTF_16BE;
+	UTF_16LE;
+	UTF_16;
+	GBK;
+}
+export StringEncoding;
+// UTF8 字节序列 → Unicode 码点数组
+fn decodeUTF8ToCodePoint(arr: byte[], off: int, len: int): int[]{
+	Arrays.checkFromIndexSize(off, len, arr.length);
+	// 第一遍：统计码点数量
+	var count: int = 0;
+	var i: int = off;
+	const end: int = off + len;
+	while(i < end){
+		var b: int = arr[i] & 0xff;
+		if(b < 0x80){
+			i += 1;
+		}else if((b & 0xe0) == 0xc0){
+			i += 2;
+		}else if((b & 0xf0) == 0xe0){
+			i += 3;
+		}else {
+			i += 4;
+		}
+		count += 1;
+	}
+	// 第二遍：填充码点
+	var result: int[] = new int[count];
+	i = off;
+	var n: int = 0;
+	while(i < end){
+		var b: int = arr[i] & 0xff;
+		if(b < 0x80){
+			result[n] = b;
+			i += 1;
+		}else if((b & 0xe0) == 0xc0){
+			result[n] = (b & 0x1f) << 6 | arr[i + 1] & 0x3f;
+			i += 2;
+		}else if((b & 0xf0) == 0xe0){
+			result[n] = (b & 0x0f) << 12 | (arr[i + 1] & 0x3f) << 6 | arr[i + 2] & 0x3f;
+			i += 3;
+		}else {
+			result[n] = (b & 0x07) << 18 | (arr[i + 1] & 0x3f) << 12 | (arr[i + 2] & 0x3f) << 6 | arr[i + 3] & 0x3f;
+			i += 4;
+		}
+		n += 1;
+	}
+	return result;
+}
+// 码点数组 → 纯 utf8 字节序列（只编码前 count 个码点）
+public fn encodeCodePointsToUTF8(arr: int[], count: int): byte[]{
+	// 第一遍：统计 utf8 字节数
+	var byteLen: int = 0;
+	var i: int = 0;
+	while(i < count){
+		const cp: int = arr[i];
+		if(cp < 0x80){
+			byteLen += 1;
+		}else if(cp < 0x800){
+			byteLen += 2;
+		}else if(cp < 0x10000){
+			byteLen += 3;
+		}else {
+			byteLen += 4;
+		}
+		i += 1;
+	}
+	var buf: byte[] = new byte[byteLen];
+	i = 0;
+	var n: int = 0;
+	while(i < count){
+		const cp: int = arr[i];
+		if(cp < 0x80){
+			buf[n] = cp & 0xff;
+			n += 1;
+		}else if(cp < 0x800){
+			buf[n] = 0xc0 | cp >> 6 & 0x1f;
+			buf[n + 1] = 0x80 | cp & 0x3f;
+			n += 2;
+		}else if(cp < 0x10000){
+			buf[n] = 0xe0 | cp >> 12 & 0x0f;
+			buf[n + 1] = 0x80 | cp >> 6 & 0x3f;
+			buf[n + 2] = 0x80 | cp & 0x3f;
+			n += 3;
+		}else {
+			buf[n] = 0xf0 | cp >> 18 & 0x07;
+			buf[n + 1] = 0x80 | cp >> 12 & 0x3f;
+			buf[n + 2] = 0x80 | cp >> 6 & 0x3f;
+			buf[n + 3] = 0x80 | cp & 0x3f;
+			n += 4;
+		}
+		i += 1;
+	}
+	return buf;
+}
+// 码点数组 → hash（FNV-1a 变体；只算前 count 个码点）
+fn computeCodePointHash(arr: int[], count: int): int{
+	var h: int = 0;
+	var i: int = 0;
+	while(i < count){
+		h = h * 31 + arr[i];
+		i += 1;
+	}
+	return h;
+}
+fn decodeEncodeString(key: int, enc: byte[]): byte[]{
+	const len = enc.length;
+	var res = new byte[len];
+	var prev: int = key;
+	for(var i: int = 0; i < len; i++){
+		var c: int = enc[i] & 0xFF;
+		var k: int = key * 31 + i * 0x3B + 0x7F + prev & 0xFF;
+		res[i] = cast<byte>(c ^ k);
+		prev = c;
+	}
+	return res;
+}
+public class String{
+	public const length: int;
+	var codePoints: int[];
+	const hash: int;
+	public String(stringTypePtr: byte*, encoding: StringEncoding){
+		const byteLen: int = (stringTypePtr[0] & 0xff) << 8 | stringTypePtr[1] & 0xff;
+		if(byteLen == 0xffff){
+			length = -1;
+			codePoints = null;
+			hash = 0;
+		}else {
+			const dec: byte[] = decodeEncodeString(stringTypePtr[2], SharedArray<byte>.wrap_ref(stringTypePtr + 3, byteLen));
+			codePoints = decodeUTF8ToCodePoint(dec, 0, dec.length);
+			length = codePoints.length;
+			hash = computeCodePointHash(codePoints, length);
+		}
+	}
+	public String(cps: int[]){
+		if(cps == null){
+			length = -1;
+			codePoints = null;
+			hash = 0;
+		}else {
+			codePoints = Arrays.copyOf(cps, cps.length);
+			length = codePoints.length;
+			hash = computeCodePointHash(codePoints, length);
+		}
+	}
+	public String(data: byte[], encoding: StringEncoding){
+		this(data, 0, data.length, encoding);
+	}
+	public String(data: byte[], off: int, len: int, encoding: StringEncoding){
+		if(encoding != StringEncoding.UTF_8){
+			throw new RuntimeException("不支持的字符串编码");
+		}
+		codePoints = decodeUTF8ToCodePoint(data, off, len);
+		length = codePoints.length;
+		hash = computeCodePointHash(codePoints, length);
+	}
+	~String(){
+		codePoints = null;
+	}
+	public static fn valueOf(v: String): String{
+		if(v == null){
+			return "null";
+		}
+		return v;
+	}
+	public static fn valueOf<T>(v: T): String{
+		var sb: StringBuilder = new StringBuilder();
+		sb.append(v);
+		return sb.toString();
+	}
+	public static fn valueOf(null): String{
+		return "null";
+	}
+	public fn charAt(index: int): char{
+		return cast<char>(codePoints[index]);
+	}
+	public fn codePointAt(index: int): int{
+		return codePoints[index];
+	}
+	// 拼接（Java 语义：等价于 this + s，null 视作 "null"）
+	public fn concat(s: String): String{
+		var sb: StringBuilder = new StringBuilder();
+		sb.append(this);
+		sb.append(s);
+		return sb.toString();
+	}
+	public fn contains(s: String): boolean{
+		return indexOf(s) >= 0;
+	}
+	public fn data(): int[]{
+		return codePoints;
+	}
+	public fn endsWith(suffix: String): boolean{
+		return startsWith(suffix, length - suffix.length);
+	}
+	public fn getBytes(encoding: StringEncoding = StringEncoding.UTF_8): byte[]{
+		if(encoding == StringEncoding.UTF_8){
+			return encodeCodePointsToUTF8(codePoints, length);
+		}
+		return null;
+	}
+	public fn indexOf(s: String): int{
+		return indexOf(s, 0);
+	}
+	public fn indexOf(s: String, offset: int): int{
+		var sLen: int = s.length, mLen: int = length - offset;
+		if(sLen == 0)
+			return offset;
+		if(mLen < sLen)
+			return -1;
+		var next: int[] = new int[sLen];
+		var prefixLen: int = 0;
+		var i: int = 1;
+		while(i < sLen){
+			// String 不是数组：`s[i]` 没有 operator[]（旧编译器会把它当指针算术，
+			// 读对象头垃圾）。这里要比的是**码点**，用公开的 codePointAt。
+			if(s.codePointAt(prefixLen) == s.codePointAt(i)){
+				next[i++] = ++prefixLen;
+			}else {
+				if(prefixLen == 0){
+					next[i++] = 0;
+				}else {
+					prefixLen = next[prefixLen - 1];
+				}
+			}
+		}
+		var ps: int = 0;
+		var pp: int = 0;
+		while(ps < mLen){
+			if(codePointAt(ps + offset) == s.codePointAt(pp)){
+				ps++;
+				pp++;
+			}else if(pp > 0){
+				pp = next[pp - 1];
+			}else {
+				ps++;
+			}
+			if(pp == sLen){
+				return ps - pp + offset;
+			}
+		}
+		return -1;
+	}
+	// 空串判断（null 引用 length == -1 也算空）：TextDrawable / EditTextDrawable 的文本管线要用
+	public fn isEmpty(): boolean{
+		return length <= 0;
+	}
+	public fn lastIndexOf(str: String): int{
+		return lastIndexOf(str, length);
+	}
+	public fn lastIndexOf(str: String, fromIndex: int): int{
+		var tgtCount: int = str.length;
+		if(tgtCount == 0)
+			return fromIndex <= length ? fromIndex : length;
+		var rightIndex: int = length - tgtCount;
+		if(fromIndex > rightIndex){
+			fromIndex = rightIndex;
+		}
+		if(fromIndex < 0){
+			return -1;
+		}
+		var lastChar: int = str.codePointAt(tgtCount - 1);
+		var i: int = fromIndex;
+		while(true){
+			while(i >= 0 && codePointAt(i) != lastChar){
+				i--;
+			}
+			if(i < 0){
+				return -1;
+			}
+			var j: int = i - 1;
+			var start: int = j - (tgtCount - 1);
+			var k: int = tgtCount - 2;
+			while(j > start){
+				if(codePointAt(j--) != str.codePointAt(k--)){
+					i--;
+					break;
+				}
+			}
+			if(j == start){
+				return start + 1;
+			}
+		}
+	}
+	public fn replaceAll(from: String, to: String): String{
+		if(from == null || from.length == 0){
+			return this;
+		}
+		const sb: StringBuilder = new StringBuilder();
+		var start: int = 0;
+		var idx: int = this.indexOf(from);
+		while(idx >= 0){
+			sb.append(this.substring(start, idx));
+			sb.append(to);
+			start = idx + from.length;
+			idx = this.indexOf(from, start);
+		}
+		sb.append(this.substring(start));
+		return sb.toString();
+	}
+	public fn split(delim: String): String[]{
+		const out: ArrayList<String> = new ArrayList<String>();
+		if(this.isEmpty()){
+			return new String[0];
+		}
+		if(delim == null || delim.length == 0){
+			out.add(this);
+		}else {
+			var start: int = 0;
+			var idx: int = this.indexOf(delim);
+			while(idx >= 0){
+				out.add(this.substring(start, idx));
+				start = idx + delim.length;
+				idx = this.indexOf(delim, start);
+			}
+			out.add(this.substring(start));
+		}
+		const res: String[] = new String[out.size()];
+		for(var i: int = 0; i < out.size(); i++){
+			res[i] = out.get(i);
+		}
+		return res;
+	}
+	public fn startsWith(prefix: String): boolean{
+		return startsWith(prefix, 0);
+	}
+	public fn startsWith(prefix: String, offset: int): boolean{
+		if(offset < 0 || offset > length - prefix.length){
+			return false;
+		}
+		for(var i: int = 0; i < prefix.length; ++i){
+			if(codePointAt(offset + i) != prefix.codePointAt(i)){
+				return false;
+			}
+		}
+		return true;
+	}
+	// 子串：[beginIndex, length)
+	public fn substring(beginIndex: int): String{
+		return substring(beginIndex, length);
+	}
+	// 子串：[beginIndex, endIndex)；越界自动夹取（与 Android / Java 的常用语义一致）
+	public fn substring(beginIndex: int, endIndex: int): String{
+		var b: int = beginIndex;
+		var e: int = endIndex;
+		if(b < 0){
+			b = 0;
+		}
+		if(e > length){
+			e = length;
+		}
+		if(e < b){
+			e = b;
+		}
+		const n: int = e - b;
+		if(n <= 0){
+			return "";
+		}
+		const d = new int[n];
+		var i: int = 0;
+		while(i < n){
+			d[i] = codePoints[b + i];
+			i += 1;
+		}
+		return new String(d);
+	}
+	override fn equals(v: String): boolean{
+		if(length == -1){
+			if(v == null || v.length == -1){
+				return true;
+			}
+		}
+		if(v == null){
+			return false;
+		}
+		if(length != v.length){
+			return false;
+		}
+		const a = codePoints;
+		const b = v.codePoints;
+		for(var i = 0, j = length; i < j; i++){
+			if(a[i] != b[i]){
+				return false;
+			}
+		}
+		return true;
+	}
+	override fn hashCode(): int{
+		return hash;
+	}
+	override fn toString(): String{
+		return this;
+	}
+}
+// 全局运算符重载（String 的 ==/!= 改为模块级函数，不再用对象内实现）：
+// 静态函数不依赖 receiver（左操作数为 null 也安全），编译器 BinaryExpr 的 ==/!=
+// 在对象内 operator 找不到时按 (左类型, 右类型) 解析到这里的全局 operator==/!=。
+// 显式 export（public 顶层函数不自动导出）：签名限定（参数类型 + 可选返回类型）精确
+// 匹配重载，避免同名的 operator==(null) 等重载歧义。导出名 = operator==(String,String)
+// 带签名，依赖模块经 linker registerImports 自动注册 import，无需显式 import 语句。
+public fn operator==(l: String, r: String): boolean{
+	if(l == null)
+		return r == null;
+	if(r == null)
+		return false;
+	return l.equals(r);
+}
+public fn operator!=(l: String, r: String): boolean{
+	return !(l == r);
+}
+public fn operator+(l: String, r: String): String{
+	var sb: StringBuilder = new StringBuilder();
+	sb.append(l);
+	sb.append(r);
+	return sb.toString();
+}
+public fn operator+(l: String, r: int): String{
+	return l + String.valueOf(r);
+}
+public fn operator+(l: String, r: long): String{
+	return l + String.valueOf(r);
+}
+public fn operator+(l: String, r: float): String{
+	return l + String.valueOf(r);
+}
+public fn operator+(l: String, r: double): String{
+	return l + String.valueOf(r);
+}
+public fn operator+(l: String, r: boolean): String{
+	return l + String.valueOf(r);
+}
+public fn operator+(l: int, r: String): String{
+	return String.valueOf(l) + r;
+}
+public fn operator+(l: String, r: null): String{
+	return l + "null";
+}
+public fn operator*(l: String, r: int): String{
+	var sb: StringBuilder = new StringBuilder();
+	for(var i = 0; i < r; i++){
+		sb.append(l);
+	}
+	return sb.toString();
+}
+// 运算符重载是**模块级函数**：用户模块里 `"a" + x`（没被 AST lowering 展开时）走
+// `symbolTable.resolveByOriginalName("operator+", ...)`，只能看到本模块 + 依赖**导出**的函数。
+// 以前只导出 ==/!=，导致用户模块报「类型 String 没有 operator+ 重载」，故把 + 和 * 一并导出。
+export { String, operator==(String,String)->boolean, operator!=(String,String)->boolean, operator+(String,String)->String, operator+(String,int)->String, operator+(String,long)->String, operator+(String,float)->String, operator+(String,double)->String, operator+(String,boolean)->String, operator+(String,null)->String, operator+(int,String)->String, operator*(String,int)->String };

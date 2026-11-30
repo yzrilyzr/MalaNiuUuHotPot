@@ -1,0 +1,350 @@
+// java.util.regex.Pattern 风格（按 Java API 命名）
+//
+// malabehavior「正则表达式」L972-984：`/expr/flags` 是 AST 语法糖，lower 到
+// `Pattern.compile(expr, flags)`。编译器只认这个两参数静态方法，IR 不认识正则字面量。
+//
+// 支持的实用子集：字面量 / `.` / 字符类 `[...]`（范围、^ 取反）/ 量词 `* + ? {m,n}`
+//   / 捕获组 `(...)` / 交替 `|` / `^ $` / 转义 `\d \D \w \W \s \S \n \r \t` 与转义字面量
+//   / flags `i`(忽略大小写) `m`(多行 ^$) `s`(DOTALL) `g`(全局查找)。
+// 未实现（以注释保留在文件尾）：非捕获组 `(?:)`、惰性量词 `*?`、反向引用 `\1`、
+//   前后预查 `(?=)` `(?!)`、命名组、Unicode 属性类。这些属于范围外，不是编译器缺陷。
+//
+// ---- 编译器问题记录（C-xx 索引见 worklog.md，开放项见 todo.md，留给编译器修复）----
+// 泛型是 **AOT 模板单态化（类似宏替换）**，不是泛型擦除（malabehavior「模板泛型」L358-362）：
+// 每个 Foo<T> 实例都是独立具体类型，模板源码集成到使用方、谁用谁生成（COMDAT）。
+// 因此这里刻意**不使用任何自定义模板类**做 AST/指令存储：节点用「平行 int[]」
+// 表示（值语义、无对象环、无 ClassMeta 登记问题），绕开 C-01/C-03/C-04/C-05/C-07。
+// [C-06] 不新增接口方法（跨模块 VTable 槽会错位）。
+//
+// ARC / WeakRef：Matcher 强引用 Pattern；Pattern 用 `WeakRef<Matcher>` 记录「最近一次
+// Matcher」（lastMatcher() 查询），但不复用。若这里用强引用缓存，Pattern <-> Matcher
+// 就构成强引用环，两者在 ARC 下永不释放；弱引用让缓存不延长 Matcher 生命周期。
+// 编译结果（AST 节点数组）只由 Pattern 持有，Matcher 共享同一份引用，不复制、不回指。
+public class Pattern{
+	public var src: String;
+	public var flagText: String;
+	public var flagBits: int;
+	public var root: int;
+	public var nGroups: int;
+	public var nodeCount: int;
+	public var kind: int[];
+	public var na: int[];
+	public var nb: int[];
+	public var nc: int[];
+	public var cls: int[];
+	var r: int[];
+	var rlen: int;
+	var rp: int;
+	var clsCount: int;
+	var cachedMatcher: WeakRef<Matcher>;
+	public Pattern(){
+		// 字段初始化放在 init 里：跨模块构造可能不生成，compile() 会显式调用 init
+	}
+	public static fn compile(regex: String, flags: String): Pattern{
+		var p: Pattern = new Pattern();
+		p.init(regex, flags);
+		return p;
+	}
+	public static fn compile(regex: String): Pattern{
+		return Pattern.compile(regex, null);
+	}
+	public static fn matches(regex: String, input: String): boolean{
+		var p: Pattern = Pattern.compile(regex, null);
+		var m: Matcher = p.matcher(input);
+		return m.matches();
+	}
+	public fn flagString(): String{
+		return flagText;
+	}
+	public fn flags(): int{
+		return flagBits;
+	}
+	public fn groupCount(): int{
+		return nGroups;
+	}
+	public fn lastMatcher(): Matcher{
+		if(cachedMatcher == null){
+			return null;
+		}
+		return cachedMatcher.get();
+	}
+	public fn matcher(input: String): Matcher{
+		var m: Matcher = new Matcher(this, input);
+		cachedMatcher = new WeakRef<Matcher>(m);
+		return m;
+	}
+	public fn pattern(): String{
+		return src;
+	}
+	override fn toString(): String{
+		return src;
+	}
+	fn classChar(): int{
+		if(rp >= rlen){
+			return 0;
+		}
+		var c: int = r[rp];
+		rp += 1;
+		if(c == 92 && rp < rlen){
+			var e: int = r[rp];
+			rp += 1;
+			if(e == 110){
+				return 10;
+			}
+			if(e == 114){
+				return 13;
+			}
+			if(e == 116){
+				return 9;
+			}
+			return e;
+		}
+		return c;
+	}
+	fn emitPair(lo: int, hi: int): void{
+		cls[clsCount] = lo;
+		clsCount += 1;
+		cls[clsCount] = hi;
+		clsCount += 1;
+	}
+	fn init(regex: String, ft: String): void{
+		src = regex;
+		flagText = ft;
+		flagBits = this.parseFlags(ft);
+		cachedMatcher = null;
+		if(regex == null){
+			r = new int[1];
+			rlen = 0;
+		}else {
+			r = regex.data();
+			rlen = regex.length;
+		}
+		var capNodes: int = rlen * 4 + 64;
+		kind = new int[capNodes];
+		na = new int[capNodes];
+		nb = new int[capNodes];
+		nc = new int[capNodes];
+		cls = new int[rlen * 4 + 64];
+		nodeCount = 0;
+		clsCount = 0;
+		nGroups = 0;
+		rp = 0;
+		root = this.parseAlt();
+	}
+	fn makePredef(e: int): int{
+		var off: int = clsCount;
+		var pairs: int = 0;
+		var neg: int = 0;
+		if(e == 68 || e == 87 || e == 83){
+			neg = 1;
+		}
+		if(e == 100 || e == 68){
+			this.emitPair(48, 57);
+			pairs = 1;
+		}else if(e == 119 || e == 87){
+			this.emitPair(48, 57);
+			this.emitPair(65, 90);
+			this.emitPair(95, 95);
+			this.emitPair(97, 122);
+			pairs = 4;
+		}else {
+			this.emitPair(9, 13);
+			this.emitPair(32, 32);
+			pairs = 2;
+		}
+		return this.newNode(3, off, pairs, neg);
+	}
+	fn newNode(k: int, a: int, b: int, c: int): int{
+		var i: int = nodeCount;
+		kind[i] = k;
+		na[i] = a;
+		nb[i] = b;
+		nc[i] = c;
+		nodeCount += 1;
+		return i;
+	}
+	fn parseAlt(): int{
+		var left: int = this.parseConcat();
+		while(rp < rlen && r[rp] == 124){
+			rp += 1;
+			var right: int = this.parseConcat();
+			left = this.newNode(7, left, right, 0);
+		}
+		return left;
+	}
+	fn parseAtom(): int{
+		if(rp >= rlen){
+			return this.newNode(0, 0, 0, 0);
+		}
+		var c: int = r[rp];
+		if(c == 40){
+			rp += 1;
+			nGroups += 1;
+			var gi: int = nGroups;
+			var child: int = this.parseAlt();
+			if(rp < rlen && r[rp] == 41){
+				rp += 1;
+			}
+			return this.newNode(9, child, gi, 0);
+		}
+		if(c == 91){
+			return this.parseClass();
+		}
+		if(c == 46){
+			rp += 1;
+			return this.newNode(2, 0, 0, 0);
+		}
+		if(c == 94){
+			rp += 1;
+			return this.newNode(4, 0, 0, 0);
+		}
+		if(c == 36){
+			rp += 1;
+			return this.newNode(5, 0, 0, 0);
+		}
+		if(c == 92){
+			rp += 1;
+			if(rp >= rlen){
+				return this.newNode(1, 92, 0, 0);
+			}
+			var e: int = r[rp];
+			rp += 1;
+			if(e == 100 || e == 68 || e == 119 || e == 87 || e == 115 || e == 83){
+				return this.makePredef(e);
+			}
+			if(e == 110){
+				return this.newNode(1, 10, 0, 0);
+			}
+			if(e == 114){
+				return this.newNode(1, 13, 0, 0);
+			}
+			if(e == 116){
+				return this.newNode(1, 9, 0, 0);
+			}
+			return this.newNode(1, e, 0, 0);
+		}
+		rp += 1;
+		return this.newNode(1, c, 0, 0);
+	}
+	fn parseClass(): int{
+		rp += 1; // '['
+		var neg: int = 0;
+		if(rp < rlen && r[rp] == 94){
+			neg = 1;
+			rp += 1;
+		}
+		var off: int = clsCount;
+		var pairs: int = 0;
+		while(rp < rlen && r[rp] != 93){
+			var lo: int = this.classChar();
+			var hi: int = lo;
+			// 注意：类内 `\d \w \s` 暂按字面 d/w/s 处理（见文件尾「范围外语法」注释），
+			// 类外转义由 makePredef() 完整支持。
+			if(rp + 1 < rlen && r[rp] == 45 && r[rp + 1] != 93){
+				rp += 1;
+				hi = this.classChar();
+			}
+			this.emitPair(lo, hi);
+			pairs += 1;
+		}
+		if(rp < rlen && r[rp] == 93){
+			rp += 1;
+		}
+		return this.newNode(3, off, pairs, neg);
+	}
+	fn parseConcat(): int{
+		var result: int = -1;
+		while(rp < rlen && r[rp] != 124 && r[rp] != 41){
+			var atom: int = this.parseRepeat();
+			if(result < 0){
+				result = atom;
+			}else {
+				result = this.newNode(6, result, atom, 0);
+			}
+		}
+		if(result < 0){
+			result = this.newNode(0, 0, 0, 0);
+		}
+		return result;
+	}
+	fn parseFlags(ft: String): int{
+		var bits: int = 0;
+		if(ft == null){
+			return 0;
+		}
+		var i: int = 0;
+		while(i < ft.length){
+			var c: int = ft.codePointAt(i);
+			if(c == 105){
+				bits = bits | 1; // i: CASE_INSENSITIVE
+			}else if(c == 109){
+				bits = bits | 2; // m: MULTILINE
+			}else if(c == 115){
+				bits = bits | 4; // s: DOTALL
+			}else if(c == 103){
+				bits = bits | 8; // g: GLOBAL
+			}
+			i += 1;
+		}
+		return bits;
+	}
+	fn parseNumber(): int{
+		var n: int = 0;
+		var seen: int = 0;
+		while(rp < rlen && r[rp] >= 48 && r[rp] <= 57){
+			n = n * 10 + (r[rp] - 48);
+			rp += 1;
+			seen = 1;
+		}
+		if(seen == 0){
+			return -1;
+		}
+		return n;
+	}
+	fn parseRepeat(): int{
+		var atom: int = this.parseAtom();
+		if(rp >= rlen){
+			return atom;
+		}
+		var c: int = r[rp];
+		if(c == 42 || c == 43 || c == 63){
+			rp += 1;
+			var mn: int = 0;
+			var mx: int = -1;
+			if(c == 43){
+				mn = 1;
+			}
+			if(c == 63){
+				mx = 1;
+			}
+			return this.newNode(8, atom, mn, mx);
+		}
+		if(c == 123){
+			rp += 1;
+			var lo: int = this.parseNumber();
+			var hi: int = lo;
+			if(rp < rlen && r[rp] == 44){
+				rp += 1;
+				hi = this.parseNumber();
+				if(hi < 0){
+					hi = -1;
+				}
+			}
+			if(rp < rlen && r[rp] == 125){
+				rp += 1;
+			}
+			if(lo < 0){
+				lo = 0;
+			}
+			return this.newNode(8, atom, lo, hi);
+		}
+		return atom;
+	}
+}
+export Pattern;
+// ---- 范围外语法（实用子集未实现，目标形态先注释保留）----
+// [非捕获组] `(?:...)`：parser 需在 '(' 后识别 '?:' 并生成普通 CONCAT 子节点，不增加 groupCount。
+// [惰性量词] `*? / +? / ?? / {m,n}?`：REP 节点需增加 greedy 标志，rxRep 的分支优先顺序反转。
+// [反向引用] `\1`：需新增 REF 节点，匹配时把 caps 中对应分组的文本逐个码点比较。
+// [前后预查] `(?=...) / (?!...) / (?<=...)`：需零宽断言节点（成功但不消耗输入位置）。
+// [命名组 / Unicode 属性类]：需额外的名字表与 Unicode 分类表，标准库暂不提供。

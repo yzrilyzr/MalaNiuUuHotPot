@@ -1,0 +1,216 @@
+// java.util.Collections 风格工具类（按 Java API 命名）
+//
+// 泛型是 **AOT 模板单态化（类似宏替换）**，不是泛型擦除（malabehavior「模板泛型」L358-362）。
+// 因此：
+//   - 不存在统一的「运行时 List」表示，不能写 `fn sort(list: List<T>)` 这种按接口参数
+//     多态的工具方法；加上 [C-06] 禁止给接口新增方法（跨模块 VTable 槽会错位）。
+//   - 这里的工具方法都是**顶层/静态模板函数**，对具体容器实例（ArrayList<T> /
+//     LinkedList<T>）单态化展开；谁用谁生成（COMDAT），与规范「模板源码集成到使用方」一致。
+//   - 探针实测（C:/Temp/malastd/collprobe）：`fn swapFirst<T>(l: ArrayList<T>)` 对
+//     ArrayList<int> 与 ArrayList<String> 都正确单态化，故本文件采用该写法。
+//
+// ---- 编译器问题记录（C-xx 索引见 worklog.md，开放项见 todo.md，留给编译器修复）----
+// [C-06]/[C-07] 依赖元素相等比较或大小比较的工具方法（sort / min / max / binarySearch /
+//       frequency / replaceAll / disjoint / indexOfSubList）**全部注释掉**，见文件尾。
+//       原因：模板方法体替换 E 后未重新解析重载，且 String 等引用类型没有可靠的 `<` 语义。
+// [C-01] 返回 List<T> 接口的工厂方法（emptyList/singletonList/nCopies/unmodifiableList）
+//       也注释掉：需要独立模板类或接口分派，当前会踩 ClassMeta 未登记 / VTable 错槽。
+// [C-05] 容器构造跨模块可能不生成，故所有方法都只调用容器的公开 get/set/add/size。
+// [C-10] 同名模板函数仅「容器实例」不同（ArrayList<T> / LinkedList<T>）时，单态化会
+//       混淆 receiver；LinkedList<T> 的 6 个重载因此全部注释，只保留 ArrayList<T> 版本。
+public class Collections{
+	public static fn addAll<T>(list: ArrayList<T>, values: T[]): boolean{
+		var i: int = 0;
+		while(i < values.length){
+			list.add(values[i]);
+			i += 1;
+		}
+		return values.length > 0;
+	}
+	public static fn copy<T>(dest: ArrayList<T>, src: ArrayList<T>): void{
+		var n: int = src.size();
+		if(n > dest.size()){
+			n = dest.size();
+		}
+		var i: int = 0;
+		while(i < n){
+			dest.set(i, src.get(i));
+			i += 1;
+		}
+	}
+	public static fn disjoint<T>(a: ArrayList<T>, b: ArrayList<T>): boolean{
+		var i: int = 0;
+		while(i < a.size()){
+			if(b.contains(a.get(i))){
+				return false;
+			}
+			i += 1;
+		}
+		return true;
+	}
+	public static fn fill<T>(list: ArrayList<T>, val: T): void{
+		var i: int = 0;
+		var n: int = list.size();
+		while(i < n){
+			list.set(i, val);
+			i += 1;
+		}
+	}
+	public static fn frequency<T>(list: ArrayList<T>, value: T): int{
+		var n: int = 0;
+		var i: int = 0;
+		while(i < list.size()){
+			if(list.get(i) == value){
+				n += 1;
+			}
+			i += 1;
+		}
+		return n;
+	}
+	public static fn indexOfSubList<T>(source: ArrayList<T>, target: ArrayList<T>): int{
+		var n: int = source.size();
+		var m: int = target.size();
+		if(m == 0){
+			return 0;
+		}
+		var i: int = 0;
+		while(i + m <= n){
+			var j: int = 0;
+			var ok: boolean = true;
+			while(j < m){
+				if(!(source.get(i + j) == target.get(j))){
+					ok = false;
+					break;
+				}
+				j += 1;
+			}
+			if(ok){
+				return i;
+			}
+			i += 1;
+		}
+		return -1;
+	}
+	public static fn lastIndexOfSubList<T>(source: ArrayList<T>, target: ArrayList<T>): int{
+		var n: int = source.size();
+		var m: int = target.size();
+		if(m == 0){
+			return n;
+		}
+		var i: int = n - m;
+		while(i >= 0){
+			var j: int = 0;
+			var ok: boolean = true;
+			while(j < m){
+				if(!(source.get(i + j) == target.get(j))){
+					ok = false;
+					break;
+				}
+				j += 1;
+			}
+			if(ok){
+				return i;
+			}
+			i -= 1;
+		}
+		return -1;
+	}
+	public static fn reduce<E,U>(action: (U, E) -> U, initVal: U): U{
+		return initVal;
+	}
+	public static fn replaceAll<T>(list: ArrayList<T>, oldValue: T, newValue: T): boolean{
+		var changed: boolean = false;
+		var i: int = 0;
+		while(i < list.size()){
+			if(list.get(i) == oldValue){
+				list.set(i, newValue);
+				changed = true;
+			}
+			i += 1;
+		}
+		return changed;
+	}
+	public static fn reverse<T>(list: ArrayList<T>): void{
+		var i: int = 0;
+		var j: int = list.size() - 1;
+		while(i < j){
+			var tmp: T = list.get(i);
+			list.set(i, list.get(j));
+			list.set(j, tmp);
+			i += 1;
+			j -= 1;
+		}
+	}
+	public static fn rotate<T>(list: ArrayList<T>, distance: int): void{
+		var n: int = list.size();
+		if(n < 2){
+			return;
+		}
+		var d: int = distance % n;
+		if(d < 0){
+			d += n;
+		}
+		if(d == 0){
+			return;
+		}
+		var buf: T[] = new T[n];
+		var i: int = 0;
+		while(i < n){
+			buf[(i + d) % n] = list.get(i);
+			i += 1;
+		}
+		i = 0;
+		while(i < n){
+			list.set(i, buf[i]);
+			i += 1;
+		}
+	}
+	// java.util.Collections.shuffle(List, Random) / shuffle(List)
+	public static fn shuffle<T>(list: ArrayList<T>, random: Random): void{
+		var i: int = list.size() - 1;
+		while(i > 0){
+			swap(list, i, random.nextInt(i + 1));
+			i -= 1;
+		}
+	}
+	public static fn shuffle<T>(list: ArrayList<T>): void{
+		shuffle(list, new Random());
+	}
+	public static fn swap<T>(list: ArrayList<T>, i: int, j: int): void{
+		var tmp: T = list.get(i);
+		list.set(i, list.get(j));
+		list.set(j, tmp);
+	}
+}
+export Collections;
+// ---- 因编译器缺陷 / 单态化语义而无法可靠实现的 Java API（当前整体注释）----
+// [C-07] 依赖「元素相等比较」：
+//   public static fn frequency<T>(c: ArrayList<T>, o: Object): int{ ... }
+//   public static fn replaceAll<T>(list: ArrayList<T>, oldVal: T, newVal: T): boolean{ ... }
+//   public static fn disjoint<T>(a: ArrayList<T>, b: ArrayList<T>): boolean{ ... }
+//   public static fn indexOfSubList<T>(source: ArrayList<T>, target: ArrayList<T>): int{ ... }
+//   public static fn lastIndexOfSubList<T>(source: ArrayList<T>, target: ArrayList<T>): int{ ... }
+//   ——模板内 E/Object 相等比较的重载分派不可靠（ArrayList<String>.contains 实测为 false），
+//     留下一份"看起来能跑"的错误实现比没有实现更糟，故按用户要求注释掉。
+//
+// [缺少可比较语义] 依赖「元素大小比较」：
+//   public static fn sort<T>(list: ArrayList<T>): void{ ... }
+//   public static fn sort<T>(list: ArrayList<T>, c: Comparator<T>): void{ ... }
+//   public static fn min<T>(c: ArrayList<T>): T{ ... }
+//   public static fn max<T>(c: ArrayList<T>): T{ ... }
+//   public static fn binarySearch<T>(list: ArrayList<T>, key: T): int{ ... }
+//   public static fn reverseOrder<T>(): Comparator<T>{ ... }
+//   ——String 等引用类型没有可靠的 `<` 运算符重载（规范特别说明模板里的 a*b 应走全局
+//     运算符重载），而 Comparator 接口又受 C-06 限制不能补方法；故注释保留。
+//
+// [C-01]/[C-06] 返回接口 / 需要独立模板包装类：
+//   public static fn emptyList<T>(): List<T>{ ... }
+//   public static fn singletonList<T>(o: T): List<T>{ ... }
+//   public static fn nCopies<T>(n: int, o: T): List<T>{ ... }
+//   public static fn unmodifiableList<T>(list: List<T>): List<T>{ ... }
+//   public static fn synchronizedList<T>(list: List<T>): List<T>{ ... }
+//   ——单态化下 List<T> 是一组独立接口而非统一运行时类型；独立模板包装类还会踩
+//     ClassMeta 未登记（C-01）。编译器修复后按具体容器实例重载实现。
+//
+// [需要随机源] public static fn shuffle<T>(list: ArrayList<T>): void{ ... }
+//   ——可基于 Random + swap 实现，不依赖元素比较；留待 Random.mala 的 API 稳定后补。

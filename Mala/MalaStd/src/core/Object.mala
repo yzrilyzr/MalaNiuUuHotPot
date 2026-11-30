@@ -1,0 +1,71 @@
+// 语言内置根类型（malabehavior「面向对象 class」：所有对象隐式继承 class Object）。
+// 说明性文件：编译器把 Object 视为所有 class 的隐式父类型，
+// 任何 class/接口引用都可以隐式转换为 Object（A1.7）。
+// 默认方法（equals / hashCode / clone / toString / getClass）由编译器按 B.16 的
+// ClassMeta + VTable 分派提供，不再在源码里重复声明（否则每个类都要重写一遍）。
+// C-153：newraw/delete 的默认分配器。AST Lowering 沿继承链选中后展开为普通
+// FUNC_CALL，IR 只发射 CALL 指令；类可声明同名 static fn 覆盖（纯编译期选择）。
+// static fn 不进 VTable（S1 已分流到 staticMethods），因此不影响接口槽位。
+//
+// 原生类型（数字、布尔值、指针）或结构体的数组默认分配器
+public static fn operator_new_array<T>(size: int, length: long): T*{
+	// newraw T[n]：长度写在指针前 8 字节，偏移量0为当前指针头。
+	var ptr: byte* = __niuuu_memory_allocate(size + 8);
+	*cast<long*>(ptr) = length;
+	// 数据区零填充：VM 堆是 0xCC 毒值，未赋值的槽在 delete[] 时被当对象
+	// release 会破坏堆。统一在分配器里清零（与 SharedArray 构造的 memset 同口径）。
+	__niuuu_memory_set(cast<byte*>(ptr + 8), 0, size);
+	return cast<T*>(ptr + 8);
+}
+// 数组默认释放器
+public static fn operator_delete_array<T>(arrPtr: T*): void{
+	// 在具体的allocator里面实现不同类型的原始数组删除
+	var ptr: byte* = cast<byte*>(arrPtr) - 8;
+	if(__niuuu_is_obj_ref(T)){
+		// 对象指针，执行release（引用计数-1，为0则调析构）
+		// 例如 T = MyClass，arrPtr + i 是 MyClass* 指针 ，arrPtr[i] 是 MyClass 引用
+		var length: long = *cast<long*>(ptr);
+		// 取每个对象指针
+		for(var i = 0; i < length; i++){
+			//arrPtr[i]=null;
+			__niuuu_release(arrPtr + i);
+		}
+	}else if(__niuuu_has_destructor(T)){
+		// 带析构函数的结构体数组，调一次析构
+		// 例如 T = MyStruct，arrPtr + i 是 MyStruct* 指针 ，arrPtr[i] 是 MyStruct 右值
+		var length: long = *cast<long*>(ptr);
+		for(var i = 0; i < length; i++){
+			~T(arrPtr + i); // 手动调析构仅接受原始指针
+		}
+	}
+	__niuuu_memory_free(ptr);
+}
+// 对象接口（CRTP）
+public interface Object<T>{
+	// 默认对象释放器（对象块）
+	public static fn operator_delete(ptr: T*): void{
+		__niuuu_memory_free(ptr);
+	}
+	// 默认对象分配器（对象块）
+	public static fn operator_new(size: int): T*{
+		// 只负责拿裸内存（可能是内存池切块）
+		return __niuuu_memory_allocate(size);
+	}
+	virtual fn clone(): Object{
+		return __niuuu_object_clone(this);
+	}
+	virtual fn equals(o: Object): boolean{
+		return this == o;
+	}
+	virtual fn getClass(): Class<T>{
+		return null;
+	}
+	virtual fn hashCode(): int{
+		var ptr: long = this;
+		return cast<int>(ptr >> 32 ^ ptr);
+	}
+	virtual fn toString(): String{
+		return `Object @${ hashCode() }`;
+	}
+}
+export { Object, operator_new_array, operator_delete_array };

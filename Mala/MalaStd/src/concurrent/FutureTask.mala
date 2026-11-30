@@ -1,0 +1,28 @@
+public class FutureTask: Task, Future{
+	volatile var state: int = 0;       // 0=NEW, 1=RUNNING, 2=NORMAL, 3=CANCELLED
+	var callable: () -> long;
+	var outcome: long;
+	public FutureTask(task: () -> long): callable(task){}
+	override fn run(): void{
+		if(state != 0) return;
+		state = 1;
+		outcome = callable();
+		state = 2;
+	}
+	override fn get(): long{
+		while(state < 2){
+			if(state == 3) break;
+			Thread.yield();
+		}
+		return outcome;
+	}
+	override fn isDone(): boolean{
+		return state >= 2;
+	}
+	override fn cancel(): boolean{
+		if(state != 0) return false;
+		state = 3;
+		return true;
+	}
+}
+export FutureTask;

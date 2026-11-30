@@ -1,0 +1,49 @@
+public class Arrays{
+	public static fn checkFromIndexSize(fromIndex: int, size: int, length: int): int{
+		if((length | fromIndex | size) < 0 || size > length - fromIndex){
+			throw new IndexOutOfBoundsException("Index out of range: " + fromIndex);
+		}
+		return fromIndex;
+	}
+	public static fn checkIndex(index: int, length: int){
+		if(index < 0){
+			throw new IndexOutOfBoundsException("index < 0");
+		}
+		if(index >= length){
+			throw new IndexOutOfBoundsException("index (" + index + ") >= length (" + length + ")");
+		}
+	}
+	public static fn checkRange(arrayLength: int, fromIndex: int, toIndex: int){
+		if(fromIndex > toIndex){
+			throw new IllegalArgumentException("fromIndex(" + fromIndex + ") > toIndex(" + toIndex + ")");
+		}
+		if(fromIndex < 0){
+			throw new IndexOutOfBoundsException(fromIndex);
+		}
+		if(toIndex > arrayLength){
+			throw new IndexOutOfBoundsException(toIndex);
+		}
+	}
+	public static fn fill<T>(a: T[], val: T): void{
+		var i: int = 0;
+		while(i < a.length){
+			a[i] = val;
+			i += 1;
+		}
+	}
+	public static fn copyOf<T>(original: T[], newLength: int): T[]{
+		var copy: T[] = new T[newLength];
+		System.arraycopy(original, 0, copy, 0, Math.min(original.length, newLength));
+		return copy;
+	}
+	public static fn copyOfRange<T>(original: T[], from: int, to: int): T[]{
+		var newLength: int = to - from;
+		if(newLength < 0){
+			throw new IllegalArgumentException(from + " > " + to);
+		}
+		var copy: T[] = new T[newLength];
+		System.arraycopy(original, from, copy, 0, Math.min(original.length - from, newLength));
+		return copy;
+	}
+}
+export Arrays;

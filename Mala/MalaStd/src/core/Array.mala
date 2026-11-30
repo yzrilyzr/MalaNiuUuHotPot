@@ -1,0 +1,67 @@
+public class SharedArray<T>{
+	const internalRawArray: T*;
+	public const length: int;
+	const canDelete: boolean;
+	SharedArray(arr: T*, length: int, canDelete: boolean, flag: int): internalRawArray(arr), length(length), canDelete(canDelete){}
+	public SharedArray(length: int): length(length), canDelete(true){
+		internalRawArray = newraw T[length];
+		// newraw 不再由 IR 自动清零；标准库按语言语义显式 0 填充
+		__niuuu_memory_set(cast<byte*>(internalRawArray), 0, __niuuu_sizeof(T) * length);
+	}
+	~SharedArray(){
+		if(canDelete){
+			// 在具体的allocator里面实现不同类型的原始数组删除
+			delete[] internalRawArray;
+		}
+	}
+	public static fn wrap(arr: T*, length: int): T[]{
+		return new SharedArray<T>(arr, length, true, 0);
+	}
+	public static fn wrap_ref(arr: T*, length: int): T[]{
+		return new SharedArray<T>(arr, length, false, 0);
+	}
+	public const fn at(index: int): T{
+		Arrays.checkIndex(index, length);
+		return internalRawArray[index];
+	}
+	public fn data(): T*{
+		return internalRawArray;
+	}
+	public fn fill(fromIndex: int, toIndex: int, val: T): void{
+		Arrays.checkRange(length, fromIndex, toIndex);
+		for(var i: int = fromIndex; i < toIndex; i++){
+			internalRawArray[i] = val;
+		}
+	}
+	public fn fill(val: T): void{
+		fill(0, length, val);
+	}
+	public fn operator[](index: int): T&{
+		return internalRawArray[index];
+	}
+	override fn toString(): String{
+		var sb: StringBuilder = new StringBuilder();
+		sb.append("[");
+		for(var i: int = 0; i < length - 1; i++){
+			sb.append(internalRawArray[i]);
+			sb.append(", ");
+		}
+		if(length > 0){
+			sb.append(internalRawArray[length - 1]);
+		}
+		sb.append("]");
+		return sb.toString();
+	}
+}
+// 注：`T[]`（= T[]）的下标由类里的成员 `operator[]` 承担，
+// 不要在这里再写一个模块级 `operator[](arr: T[], index: int)`：
+// 模块级函数拿不到类模板参数 T（语言也不允许给运算符重载写 `operator[]<T>`），
+// 会被当作普通函数生成，体内 arr.data() 按模板原始 mangle 发调用 →
+// 链接期「未解析的同模块函数引用: c_m_Array_f_data_0_->T」。
+export SharedArray;
+class Array{
+	public Array(){
+		throw new RuntimeException("I am not array");
+	}
+}
+export Array;

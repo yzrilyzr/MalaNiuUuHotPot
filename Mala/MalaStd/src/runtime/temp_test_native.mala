@@ -1,0 +1,5 @@
+//临时ffi，仅用于测试
+public native fn vm_set_timer(): void;
+public native fn vm_print_timer(): void;
+public native fn vm_print_long(val: long): void;
+export { vm_set_timer, vm_print_timer, vm_print_long };

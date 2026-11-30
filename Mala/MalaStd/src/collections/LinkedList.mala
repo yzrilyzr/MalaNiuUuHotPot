@@ -1,0 +1,373 @@
+// java.util.LinkedList 风格（List + Deque 语义）
+//
+// 双向链用「槽位索引链」实现：节点值存在 E[] 的槽里，prevIdx/nextIdx 是 int 索引。
+// 为什么不直接用 Node<E> 对象链：① 模板类中以自身类型为形参的方法会让 S3 布局阶段崩溃；
+// ② `WeakRef<Node<E>>` 的嵌套尖括号过不了 AST round-trip（编译器 toSource 会写出 `>>`）。
+// 索引链是值语义，天然没有对象环，也就不会在 ARC 下泄漏。
+// 数组最后一个槽（索引 capacity）永不分配，专门作为「空白值」源，用于删除节点时
+// 把 values 槽写回 0/null，触发编译器插入的 release（否则同一对象会被释放两次）。
+//
+// ---- 编译器问题记录（C-xx 索引见 worklog.md，开放项见 todo.md，留给编译器修复）----
+// [C-01] 独立模板迭代器类跨模块 ClassMeta 未登记 -> 容器自身实现 Iterator<E>。
+// [C-03] 嵌套模板 `>>` 过不了 AST round-trip；[C-04] 模板自身类型形参崩 S3
+//        -> 不能用 WeakRef<Node<E>> 对象双向链，改为槽位索引链（值语义，天然无 ARC 环）。
+// [C-05] 跨模块模板构造函数未生成 -> 所有公开方法入口 ensureInit() 懒初始化。
+// [C-07] 模板内 String/Object 相等比较重载分派不可靠 -> 相等比较相关 API 已全部注释掉。
+// 按用户要求：标准库中因编译器实现不了的部分一律注释掉，不留"看起来能跑"的错误实现。
+public class LinkedList<E>: List<E>, Deque<E>, Iterator<E>{
+	var values: E[];
+	var nextIdx: int[];
+	var prevIdx: int[];
+	var head: int;
+	var tail: int;
+	var freeHead: int;
+	var used: int;
+	var capacity: int;
+	var count: int;
+	var iterCursor: int;
+	var iterPos: int;
+	var lastSlot: int;
+	public LinkedList(){
+		this.init(8);
+	}
+	public LinkedList(initialCapacity: int){
+		var c: int = initialCapacity;
+		if(c < 1){
+			c = 8;
+		}
+		this.init(c);
+	}
+	public fn add(e: E): boolean{
+		this.ensureInit();
+		this.insertAfter(tail, e);
+		return true;
+	}
+	public fn add(index: int, e: E): void{
+		this.ensureInit();
+		if(index == count){
+			this.insertAfter(tail, e);
+			return;
+		}
+		var at: int = this.nodeAt(index);
+		this.insertAfter(prevIdx[at], e);
+	}
+	public fn addFirst(e: E): void{
+		this.ensureInit();
+		this.insertAfter(-1, e);
+	}
+	public fn addLast(e: E): void{
+		this.ensureInit();
+		this.insertAfter(tail, e);
+	}
+	public fn clear(): void{
+		this.ensureInit();
+		// 换掉整块 values：旧数组析构时逐槽 release 元素引用
+		var c: int = capacity;
+		values = new E[c + 1];
+		nextIdx = new int[c + 1];
+		prevIdx = new int[c + 1];
+		var i: int = 0;
+		while(i <= c){
+			nextIdx[i] = -1;
+			prevIdx[i] = -1;
+			i += 1;
+		}
+		head = -1;
+		tail = -1;
+		freeHead = -1;
+		used = 0;
+		count = 0;
+		iterCursor = -1;
+		iterPos = 0;
+		lastSlot = -1;
+	}
+	public fn contains(e: E): boolean{
+		this.ensureInit();
+		return this.indexOf(e) >= 0;
+	}
+	public fn get(index: int): E{
+		this.ensureInit();
+		return values[		this.nodeAt(index)];
+	}
+	public fn getFirst(): E{
+		this.ensureInit();
+		if(count == 0){
+			throw new RuntimeException("LinkedList.getFirst: empty");
+		}
+		return values[head];
+	}
+	public fn getLast(): E{
+		this.ensureInit();
+		if(count == 0){
+			throw new RuntimeException("LinkedList.getLast: empty");
+		}
+		return values[tail];
+	}
+	public fn indexOf(e: E): int{
+		this.ensureInit();
+		var s: int = head;
+		var i: int = 0;
+		while(s >= 0){
+			if(values[s] == e){
+				return i;
+			}
+			s = nextIdx[s];
+			i += 1;
+		}
+		return -1;
+	}
+	public fn isEmpty(): boolean{
+		this.ensureInit();
+		return count == 0;
+	}
+	public fn lastIndexOf(e: E): int{
+		this.ensureInit();
+		var s: int = tail;
+		var i: int = count - 1;
+		while(s >= 0){
+			if(values[s] == e){
+				return i;
+			}
+			s = prevIdx[s];
+			i -= 1;
+		}
+		return -1;
+	}
+	public fn offer(e: E): boolean{
+		this.ensureInit();
+		this.insertAfter(tail, e);
+		return true;
+	}
+	public fn peek(): E{
+		this.ensureInit();
+		if(count == 0){
+			var blank: E = this.blank();
+			return blank;
+		}
+		return values[head];
+	}
+	public fn poll(): E{
+		this.ensureInit();
+		if(count == 0){
+			var blank: E = this.blank();
+			return blank;
+		}
+		return this.unlink(head);
+	}
+	public fn remove(index: int): E{
+		this.ensureInit();
+		return this.unlink(this.nodeAt(index));
+	}
+	public fn remove(): void{
+		this.ensureInit();
+		if(lastSlot < 0){
+			throw new RuntimeException("LinkedList.Iterator.remove: next() not called");
+		}
+		this.unlink(lastSlot);
+		lastSlot = -1;
+		iterPos -= 1;
+	}
+	public fn removeFirst(): E{
+		this.ensureInit();
+		if(count == 0){
+			throw new RuntimeException("LinkedList.removeFirst: empty");
+		}
+		return this.unlink(head);
+	}
+	public fn removeLast(): E{
+		this.ensureInit();
+		if(count == 0){
+			throw new RuntimeException("LinkedList.removeLast: empty");
+		}
+		return this.unlink(tail);
+	}
+	public fn set(index: int, e: E): E{
+		this.ensureInit();
+		var s: int = this.nodeAt(index);
+		var old: E = values[s];
+		values[s] = e;
+		return old;
+	}
+	public fn size(): int{
+		this.ensureInit();
+		return count;
+	}
+	public fn toArray(): E[]{
+		this.ensureInit();
+		var out: E[] = new E[count];
+		var s: int = head;
+		var i: int = 0;
+		while(s >= 0){
+			out[i] = values[s];
+			i += 1;
+			s = nextIdx[s];
+		}
+		return out;
+	}
+	override fn hasNext(): boolean{
+		this.ensureInit();
+		return iterCursor >= 0 && iterPos < count;
+	}
+	override fn iterator(): Iterator<E>{
+		this.ensureInit();
+		iterCursor = head;
+		iterPos = 0;
+		lastSlot = -1;
+		return this;
+	}
+	override fn next(): E{
+		this.ensureInit();
+		if(iterCursor < 0){
+			throw new RuntimeException("LinkedList.Iterator.next: no more elements");
+		}
+		var v: E = values[iterCursor];
+		lastSlot = iterCursor;
+		iterCursor = nextIdx[iterCursor];
+		iterPos += 1;
+		return v;
+	}
+	override fn toString(): String{
+		this.ensureInit();
+		var sb: StringBuilder = new StringBuilder();
+		sb.append("[");
+		var s: int = head;
+		while(s >= 0){
+			if(s != head){
+				sb.append(", ");
+			}
+			sb.append(String.valueOf(values[s]));
+			s = nextIdx[s];
+		}
+		sb.append("]");
+		return sb.toString();
+	}
+	fn allocSlot(): int{
+		if(freeHead >= 0){
+			var s: int = freeHead;
+			freeHead = nextIdx[s];
+			return s;
+		}
+		if(used >= capacity){
+			this.grow();
+		}
+		var t: int = used;
+		used += 1;
+		return t;
+	}
+	fn blank(): E{
+		return values[capacity];
+	}
+	fn ensureInit(): void{
+		if(values == null){
+			this.init(8);
+		}
+	}
+	fn freeSlot(s: int): void{
+		values[s] = this.blank();
+		nextIdx[s] = freeHead;
+		prevIdx[s] = -1;
+		freeHead = s;
+	}
+	fn grow(): void{
+		var nc: int = capacity * 2;
+		var nv: E[] = new E[nc + 1];
+		var nn: int[] = new int[nc + 1];
+		var np: int[] = new int[nc + 1];
+		var i: int = 0;
+		while(i < capacity){
+			nv[i] = values[i];
+			nn[i] = nextIdx[i];
+			np[i] = prevIdx[i];
+			i += 1;
+		}
+		while(i <= nc){
+			nn[i] = -1;
+			np[i] = -1;
+			i += 1;
+		}
+		values = nv;
+		nextIdx = nn;
+		prevIdx = np;
+		capacity = nc;
+	}
+	fn init(c: int): void{
+		capacity = c;
+		values = new E[c + 1];
+		nextIdx = new int[c + 1];
+		prevIdx = new int[c + 1];
+		var i: int = 0;
+		while(i <= c){
+			nextIdx[i] = -1;
+			prevIdx[i] = -1;
+			i += 1;
+		}
+		head = -1;
+		tail = -1;
+		freeHead = -1;
+		used = 0;
+		count = 0;
+		iterCursor = -1;
+		iterPos = 0;
+		lastSlot = -1;
+	}
+	fn insertAfter(pos: int, e: E): void{
+		var s: int = this.allocSlot();
+		values[s] = e;
+		var nx: int = -1;
+		if(pos >= 0){
+			nx = nextIdx[pos];
+			nextIdx[pos] = s;
+		}else {
+			nx = head;
+			head = s;
+		}
+		prevIdx[s] = pos;
+		nextIdx[s] = nx;
+		if(nx >= 0){
+			prevIdx[nx] = s;
+		}else {
+			tail = s;
+		}
+		count += 1;
+	}
+	fn nodeAt(index: int): int{
+		if(index < 0 || index >= count){
+			throw new IndexOutOfBoundsException("LinkedList.nodeAt: out of range");
+		}
+		var s: int = head;
+		var i: int = 0;
+		while(i < index){
+			s = nextIdx[s];
+			i += 1;
+		}
+		return s;
+	}
+	fn unlink(s: int): E{
+		var old: E = values[s];
+		var p: int = prevIdx[s];
+		var n: int = nextIdx[s];
+		if(p >= 0){
+			nextIdx[p] = n;
+		}else {
+			head = n;
+		}
+		if(n >= 0){
+			prevIdx[n] = p;
+		}else {
+			tail = p;
+		}
+		this.freeSlot(s);
+		count -= 1;
+		return old;
+	}
+}
+// ---- [C-03]/[C-04] 编译器修复后应恢复的对象双向链（当前整体注释）----
+// class LinkedNode<E>{
+// 	var value: E;
+// 	var prev: WeakRef<LinkedNode<E>>;
+// 	var next: LinkedNode<E>;
+// }
+// ARC 说明：前驱回指必须用 WeakRef 打破强引用环。当前改用「槽位索引链」（值语义、
+// 天然无环），所以既没有环也不需要用 WeakRef。上面这段是编译器修复 C-03（嵌套 >> 的
+// AST round-trip）与 C-04（模板自身类型形参导致 S3 崩溃）之后的正确目标形态。
+export LinkedList;

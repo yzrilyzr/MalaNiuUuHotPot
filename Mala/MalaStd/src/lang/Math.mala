@@ -1,0 +1,421 @@
+public class Math{
+	public static const PI: double = 3.14159265358979323846;
+	public static const E: double = 2.71828182845904523536;
+	public static const TAU: double = 6.28318530717958647692;
+	public static const LN2: double = 0.69314718055994530942;
+	public static const LN10: double = 2.30258509299404568402;
+	public static const SQRT2: double = 1.41421356237309504880;
+	public static const EPSILON: double = 2.22044604925031308085e-16;
+	public static const INF: double = 1.7976931348623157e308;
+	public static fn abs<T>(x: T): T{
+		if(x < 0){
+			return -x;
+		}
+		return x;
+	}
+	public static fn acos(x: double): double{
+		if(__niuuu_has_native("_cccccccc_math_acos")){
+			return _cccccccc_math_acos(x);
+		}else {
+			if(x <= -1.0){
+				return PI;
+			}
+			if(x >= 1.0){
+				return 0.0;
+			}
+			return PI / 2.0 - asin(x);
+		}
+	}
+	public static fn asin(x: double): double{
+		if(__niuuu_has_native("_cccccccc_math_asin")){
+			return _cccccccc_math_asin(x);
+		}else {
+			if(x <= -1.0){
+				return -(PI / 2.0);
+			}
+			if(x >= 1.0){
+				return PI / 2.0;
+			}
+			return atan(x / sqrt(1.0 - x * x));
+		}
+	}
+	public static fn atan(x: double): double{
+		if(__niuuu_has_native("_cccccccc_math_atan")){
+			return _cccccccc_math_atan(x);
+		}else {
+			if(x < 0.0){
+				return -atan(-x);
+			}
+			if(x > 1.0){
+				return PI / 2.0 - atan(1.0 / x);
+			}
+			// tan(PI/8) ≈ 0.4142，超过则用 atan(x) = PI/4 + atan((x-1)/(x+1)) 加速
+			if(x > 0.41421356237309504880){
+				return PI / 4.0 + atan((x - 1.0) / (x + 1.0));
+			}
+			// 泰勒：atan(x) = sum (-1)^n x^(2n+1)/(2n+1)
+			var x2: double = x * x;
+			var sum: double = x;
+			var term: double = x;
+			for(var n: int = 1; n < 30; n++){
+				term = -(term * x2);
+				sum = sum + term / cast<double>(2 * n + 1);
+			}
+			return sum;
+		}
+	}
+	public static fn atan2(y: double, x: double): double{
+		if(__niuuu_has_native("_cccccccc_math_atan2")){
+			return _cccccccc_math_atan2(y, x);
+		}else {
+			if(x > 0.0){
+				return atan(y / x);
+			}
+			if(x < 0.0){
+				if(y >= 0.0){
+					return atan(y / x) + PI;
+				}
+				return atan(y / x) - PI;
+			}
+			if(y > 0.0){
+				return PI / 2.0;
+			}
+			if(y < 0.0){
+				return -(PI / 2.0);
+			}
+			return 0.0;
+		}
+	}
+	public static fn cbrt(x: double): double{
+		if(__niuuu_has_native("_cccccccc_math_cbrt")){
+			return _cccccccc_math_cbrt(x);
+		}else {
+			if(x < 0.0){
+				return -pow(-x, 1.0 / 3.0);
+			}
+			return pow(x, 1.0 / 3.0);
+		}
+	}
+	public static fn ceil(x: double): double{
+		if(__niuuu_has_native("_cccccccc_math_ceil")){
+			return _cccccccc_math_ceil(x);
+		}else {
+			var i: int = cast<int>(x);
+			if(cast<double>(i) < x){
+				return cast<double>(i + 1);
+			}
+			return cast<double>(i);
+		}
+	}
+	public static fn clamp<T>(x: T, lo: T, hi: T): T{
+		if(x < lo){
+			return lo;
+		}
+		if(x > hi){
+			return hi;
+		}
+		return x;
+	}
+	public static fn cos(x: double): double{
+		if(__niuuu_has_native("_cccccccc_math_cos")){
+			return _cccccccc_math_cos(x);
+		}else {
+			var k: double = round(x / (2.0 * PI));
+			var r: double = x - k * 2.0 * PI;
+			var r2: double = r * r;
+			var sum: double = 1.0;
+			var term: double = 1.0;
+			for(var n: int = 1; n < 25; n++){
+				term = term * -(r2 / cast<double>((2 * n - 1) * (2 * n)));
+				sum = sum + term;
+			}
+			return sum;
+		}
+	}
+	public static fn cosh(x: double): double{
+		if(__niuuu_has_native("_cccccccc_math_cosh")){
+			return _cccccccc_math_cosh(x);
+		}else {
+			return (exp(x) + exp(-x)) / 2.0;
+		}
+	}
+	public static fn exp(x: double): double{
+		if(__niuuu_has_native("_cccccccc_math_exp")){
+			return _cccccccc_math_exp(x);
+		}else {
+			// 范围归约：x = k*LN2 + r，|r| <= LN2/2
+			var k: int = cast<int>(x / LN2);
+			var r: double = x - cast<double>(k) * LN2;
+			if(r > LN2 / 2.0){
+				k = k + 1;
+				r = r - LN2;
+			}
+			if(r < -(LN2 / 2.0)){
+				k = k - 1;
+				r = r + LN2;
+			}
+			// exp(r) 泰勒：sum_{n=0}^{N} r^n / n!
+			var sum: double = 1.0;
+			var term: double = 1.0;
+			for(var n: int = 1; n < 25; n++){
+				term = term * r / cast<double>(n);
+				sum = sum + term;
+			}
+			return sum * pow2(k);
+		}
+	}
+	public static fn expm1(x: double): double{
+		if(__niuuu_has_native("_cccccccc_math_expm1")){
+			return _cccccccc_math_expm1(x);
+		}else {
+			throw new RuntimeException("Unimplememted");
+		}
+	}
+	public static fn floor(x: double): double{
+		if(__niuuu_has_native("_cccccccc_math_floor")){
+			return _cccccccc_math_floor(x);
+		}else {
+			var i: int = cast<int>(x);
+			if(cast<double>(i) > x){
+				return cast<double>(i - 1);
+			}
+			return cast<double>(i);
+		}
+	}
+	// fused multiply add
+	public static fn fma(x: double, y: double, z: double): double{
+		return __niuuu_fma(x, y, z);
+	}
+	public static fn fract(x: double): double{
+		return x - trunc(x);
+	}
+	public static fn gcd(a: int, b: int): int{
+		var x: int = abs(a);
+		var y: int = abs(b);
+		while(y != 0){
+			var t: int = y;
+			y = x % y;
+			x = t;
+		}
+		return x;
+	}
+	public static fn hypot(x: double, y: double): double{
+		if(__niuuu_has_native("_cccccccc_math_hypot")){
+			return _cccccccc_math_hypot(x, y);
+		}else {
+			var ax: double = abs(x);
+			var ay: double = abs(y);
+			var m: double = max(ax, ay);
+			if(m == 0.0){
+				return 0.0;
+			}
+			var u: double = ax / m;
+			var v: double = ay / m;
+			return m * sqrt(u * u + v * v);
+		}
+	}
+	public static fn isFinite(x: double): bool{
+		return !isNaN(x) && !isInf(x);
+	}
+	public static fn isInf(x: double): bool{
+		return !isNaN(x) && x * 0.5 == x && x != 0.0;
+	}
+	public static fn isInfinite(x: double): bool{
+		return isInf(x);
+	}
+	public static fn isNaN(x: double): bool{
+		return x != x;
+	}
+	public static fn lcm(a: int, b: int): int{
+		if(a == 0 || b == 0){
+			return 0;
+		}
+		return abs(a / gcd(a, b) * b);
+	}
+	public static fn lerp(a: double, b: double, t: double): double{
+		return a + (b - a) * t;
+	}
+	public static fn log(x: double): double{
+		if(__niuuu_has_native("_cccccccc_math_log")){
+			return _cccccccc_math_log(x);
+		}else {
+			if(x <= 0.0){
+				return -INF;
+			}
+			// 范围归约：x = m * 2^e，m in [1, 2)
+			var e: int = 0;
+			var m: double = x;
+			while(m >= 2.0){
+				m = m * 0.5;
+				e = e + 1;
+			}
+			while(m < 1.0){
+				m = m * 2.0;
+				e = e - 1;
+			}
+			// log(m) = 2*atanh((m-1)/(m+1)) = 2*sum z^(2n+1)/(2n+1)
+			var z: double = (m - 1.0) / (m + 1.0);
+			var z2: double = z * z;
+			var sum: double = 0.0;
+			var term: double = z;
+			for(var n: int = 1; n < 41; n = n + 2){
+				sum = sum + term / cast<double>(n);
+				term = term * z2;
+			}
+			return 2.0 * sum + cast<double>(e) * LN2;
+		}
+	}
+	public static fn log10(x: double): double{
+		if(__niuuu_has_native("_cccccccc_math_log10")){
+			return _cccccccc_math_log10(x);
+		}else {
+			return log(x) / LN10;
+		}
+	}
+	public static fn log1p(x: double): double{
+		if(__niuuu_has_native("_cccccccc_math_log1p")){
+			return _cccccccc_math_log1p(x);
+		}else {
+			throw new RuntimeException("Unimplememted");
+		}
+	}
+	public static fn log2(x: double): double{
+		return log(x) / LN2;
+	}
+	public static fn max<T>(a: T, b: T): T{
+		if(a > b){
+			return a;
+		}
+		return b;
+	}
+	public static fn min<T>(a: T, b: T): T{
+		if(a < b){
+			return a;
+		}
+		return b;
+	}
+	public static fn pow(base: double, exponent: double): double{
+		if(__niuuu_has_native("_cccccccc_math_pow")){
+			return _cccccccc_math_pow(base, exponent);
+		}else {
+			if(base == 0.0){
+				if(exponent == 0.0){
+					return 1.0;
+				}
+				if(exponent > 0.0){
+					return 0.0;
+				}
+				return INF; // 0 的负数次幂
+			}
+			if(base > 0.0){
+				return exp(exponent * log(base));
+			}
+			// base < 0：仅整数次幂有实数值
+			var ie: int = cast<int>(exponent);
+			if(cast<double>(ie) != exponent){
+				return -1.0; // 近似 NaN
+			}
+			var p: double = exp(cast<double>(ie) * log(-base));
+			if(ie % 2 == 0){
+				return p;
+			}
+			return -p;
+		}
+	}
+	public static fn pow2(k: int): double{
+		var result: double = 1.0;
+		var e: int = k;
+		if(e < 0){
+			for(var i: int = 0; i < -e; i++){
+				result = result * 0.5;
+			}
+		}else {
+			for(var i: int = 0; i < e; i++){
+				result = result * 2.0;
+			}
+		}
+		return result;
+	}
+	public static fn rint(x: double): double{
+		if(__niuuu_has_native("_cccccccc_math_rint")){
+			return _cccccccc_math_rint(x);
+		}else {
+			throw new RuntimeException("Unimplememted");
+		}
+	}
+	public static fn round(x: double): double{
+		if(x >= 0.0){
+			return floor(x + 0.5);
+		}
+		return ceil(x - 0.5);
+	}
+	public static fn sign(x: double): int{
+		if(x > 0.0){
+			return 1;
+		}
+		if(x < 0.0){
+			return -1;
+		}
+		return 0;
+	}
+	public static fn sin(x: double): double{
+		if(__niuuu_has_native("_cccccccc_math_sin")){
+			return _cccccccc_math_sin(x);
+		}else {
+			// 范围归约到 [-PI, PI]
+			var k: double = round(x / (2.0 * PI));
+			var r: double = x - k * 2.0 * PI;
+			var r2: double = r * r;
+			var sum: double = r;
+			var term: double = r;
+			for(var n: int = 1; n < 25; n++){
+				term = term * -(r2 / cast<double>(2 * n * (2 * n + 1)));
+				sum = sum + term;
+			}
+			return sum;
+		}
+	}
+	public static fn sinh(x: double): double{
+		if(__niuuu_has_native("_cccccccc_math_sinh")){
+			return _cccccccc_math_sinh(x);
+		}else {
+			return (exp(x) - exp(-x)) / 2.0;
+		}
+	}
+	public static fn sqrt(x: double): double{
+		return __niuuu_sqrt(x);
+	}
+	public static fn tan(x: double): double{
+		if(__niuuu_has_native("_cccccccc_math_tan")){
+			return _cccccccc_math_tan(x);
+		}else {
+			var s: double = sin(x);
+			var c: double = cos(x);
+			if(abs(c) < EPSILON){
+				if(s > 0.0){
+					return INF;
+				}
+				return -INF;
+			}
+			return s / c;
+		}
+	}
+	public static fn tanh(x: double): double{
+		if(__niuuu_has_native("_cccccccc_math_tanh")){
+			return _cccccccc_math_tanh(x);
+		}else {
+			var e: double = exp(2.0 * x);
+			return (e - 1.0) / (e + 1.0);
+		}
+	}
+	public static fn toDegrees(rad: double): double{
+		return rad * 180.0 / PI;
+	}
+	public static fn toRadians(deg: double): double{
+		return deg * PI / 180.0;
+	}
+	public static fn trunc(x: double): double{
+		return cast<double>(cast<int>(x));
+	}
+}
+export Math;

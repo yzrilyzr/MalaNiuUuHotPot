@@ -1,0 +1,372 @@
+// 基本类型装箱类（A1.6/malabehavior「数字字面量与装箱拆箱」，同 Java 规则）：
+//   byte Byte / short Short / char Character / int Integer / long Long
+//   float Float / double Double / bool Boolean
+// 编译器在需要时自动生成 new Integer(v) 或读取 value 拆箱。
+// Number 接口声明 6 个转换方法；每个装箱类都必须全部实现，
+// 否则外部模块构建 VTable 时对应槽填 0（调用静默得 0）。
+//
+// 解析方法（parseInt/parseLong/parseFloat/parseDouble/parseBoolean）原本是空壳，
+// 现用纯码点扫描实现：不依赖 cast<装箱类>(Object) 引用下行转换 —— 该转换被编译器
+// 误判为「int -> Integer 装箱」，会把对象地址当成数值重新装箱（见 worklog.md C-09）。
+// 只改方法体，不动类/接口结构，因此不影响跨模块 VTable 槽位。
+public interface Number{
+	virtual fn byteValue(): byte;
+	virtual fn doubleValue(): double;
+	virtual fn floatValue(): float;
+	virtual fn intValue(): int;
+	virtual fn longValue(): long;
+	virtual fn shortValue(): short;
+}
+public class Byte: Number{
+	public const value: byte;
+	public Byte(v: byte): value(v){}
+	override fn byteValue(): byte{
+		return value;
+	}
+	override fn doubleValue(): double{
+		return cast<double>(value);
+	}
+	override fn floatValue(): float{
+		return cast<float>(value);
+	}
+	override fn intValue(): int{
+		return cast<int>(value);
+	}
+	override fn longValue(): long{
+		return cast<long>(value);
+	}
+	override fn shortValue(): short{
+		return cast<short>(value);
+	}
+	override fn toString(): String{
+		return String.valueOf(cast<int>(value));
+	}
+}
+public class Short: Number{
+	public const value: short;
+	public Short(v: short): value(v){}
+	override fn byteValue(): byte{
+		return cast<byte>(value);
+	}
+	override fn doubleValue(): double{
+		return cast<double>(value);
+	}
+	override fn floatValue(): float{
+		return cast<float>(value);
+	}
+	override fn intValue(): int{
+		return cast<int>(value);
+	}
+	override fn longValue(): long{
+		return cast<long>(value);
+	}
+	override fn shortValue(): short{
+		return value;
+	}
+	override fn toString(): String{
+		return String.valueOf(cast<int>(value));
+	}
+}
+public class Character{
+	public const value: char;
+	public Character(v: char): value(v){}
+	public fn charValue(): char{
+		return value;
+	}
+	override fn toString(): String{
+		return String.valueOf(cast<int>(value));
+	}
+}
+public class Integer: Number{
+	public static const MAX_VALUE: int = 2147483647;
+	public const value: int;
+	public Integer(v: int): value(v){}
+	public static fn parseInt(v: String): int{
+		return Integer.parseInt(v, 10);
+	}
+	public static fn parseInt(v: String, radix: int): int{
+		if(v == null){
+			throw new IllegalArgumentException("Integer.parseInt: null");
+		}
+		var i: int = 0;
+		var neg: boolean = false;
+		if(v.length > 0 && v.codePointAt(0) == 45){
+			neg = true;
+			i = 1;
+		}
+		var n: int = 0;
+		var digits: int = 0;
+		while(i < v.length){
+			var cp: int = v.codePointAt(i);
+			var d: int = -1;
+			if(cp >= 48 && cp <= 57){
+				d = cp - 48;
+			}else if(cp >= 65 && cp <= 90){
+				d = cp - 65 + 10;
+			}else if(cp >= 97 && cp <= 122){
+				d = cp - 97 + 10;
+			}
+			if(d < 0 || d >= radix){
+				break;
+			}
+			n = n * radix + d;
+			digits += 1;
+			i += 1;
+		}
+		if(digits == 0){
+			throw new IllegalArgumentException("Integer.parseInt: bad number");
+		}
+		if(neg){
+			n = -n;
+		}
+		return n;
+	}
+	override fn byteValue(): byte{
+		return cast<byte>(value);
+	}
+	override fn doubleValue(): double{
+		return cast<double>(value);
+	}
+	override fn floatValue(): float{
+		return cast<float>(value);
+	}
+	override fn intValue(): int{
+		return value;
+	}
+	override fn longValue(): long{
+		return cast<long>(value);
+	}
+	override fn shortValue(): short{
+		return cast<short>(value);
+	}
+	override fn toString(): String{
+		return String.valueOf(value);
+	}
+}
+public class Long: Number{
+	public const value: long;
+	public Long(v: long): value(v){}
+	public static fn parseLong(v: String): long{
+		return Long.parseLong(v, 10);
+	}
+	public static fn parseLong(v: String, radix: int): long{
+		if(v == null){
+			throw new IllegalArgumentException("Long.parseLong: null");
+		}
+		var i: int = 0;
+		var neg: boolean = false;
+		if(v.length > 0 && v.codePointAt(0) == 45){
+			neg = true;
+			i = 1;
+		}
+		var n: long = 0;
+		var digits: int = 0;
+		while(i < v.length){
+			var cp: int = v.codePointAt(i);
+			var d: int = -1;
+			if(cp >= 48 && cp <= 57){
+				d = cp - 48;
+			}else if(cp >= 65 && cp <= 90){
+				d = cp - 65 + 10;
+			}else if(cp >= 97 && cp <= 122){
+				d = cp - 97 + 10;
+			}
+			if(d < 0 || d >= radix){
+				break;
+			}
+			n = n * cast<long>(radix) + cast<long>(d);
+			digits += 1;
+			i += 1;
+		}
+		if(digits == 0){
+			throw new IllegalArgumentException("Long.parseLong: bad number");
+		}
+		if(neg){
+			n = -n;
+		}
+		return n;
+	}
+	override fn byteValue(): byte{
+		return cast<byte>(value);
+	}
+	override fn doubleValue(): double{
+		return cast<double>(value);
+	}
+	override fn floatValue(): float{
+		return cast<float>(value);
+	}
+	override fn intValue(): int{
+		return cast<int>(value);
+	}
+	override fn longValue(): long{
+		return value;
+	}
+	override fn shortValue(): short{
+		return cast<short>(value);
+	}
+	override fn toString(): String{
+		return String.valueOf(value);
+	}
+}
+public class Float: Number{
+	public const value: float;
+	public Float(v: float): value(v){}  
+	public static fn intBitsToFloat(bits: int): float{
+		const sign: int = (bits >> 31) & 0x1;
+		const exp: int = (bits >> 23) & 0xff;
+		const mant: int = bits & 0x7fffff;
+		var v: double = 0.0;
+		if(exp == 0){
+			if(mant != 0){
+				v = cast<double>(mant) / 8388608.0 * Math.pow(2.0, -126.0);
+			}
+		}else if(exp == 255){
+			v = 3.4e38;
+		}else{
+			v = (1.0 + cast<double>(mant) / 8388608.0) * Math.pow(2.0, cast<double>(exp - 127));
+		}
+		if(sign == 1){
+			v = -v;
+		}
+		return cast<float>(v);
+	}
+	public static fn parseFloat(v: String): float{
+		return cast<float>(Double.parseDouble(v));
+	}
+	override fn byteValue(): byte{
+		return cast<byte>(value);
+	}
+	override fn doubleValue(): double{
+		return cast<double>(value);
+	}
+	override fn floatValue(): float{
+		return value;
+	}
+	override fn intValue(): int{
+		return cast<int>(value);
+	}
+	override fn longValue(): long{
+		return cast<long>(value);
+	}
+	override fn shortValue(): short{
+		return cast<short>(value);
+	}
+	override fn toString(): String{
+		return String.valueOf(value);
+	}
+}
+public class Double: Number{
+	public const value: double;
+	public Double(v: double): value(v){}
+	public static fn parseDouble(v: String): double{
+		if(v == null){
+			throw new IllegalArgumentException("Double.parseDouble: null");
+		}
+		var i: int = 0;
+		var neg: boolean = false;
+		if(v.length > 0 && v.codePointAt(0) == 45){
+			neg = true;
+			i = 1;
+		}else if(v.length > 0 && v.codePointAt(0) == 43){
+			i = 1;
+		}
+		var result: double = 0.0;
+		var digits: int = 0;
+		while(i < v.length){
+			var cp: int = v.codePointAt(i);
+			if(cp < 48 || cp > 57){
+				break;
+			}
+			result = result * 10.0 + cast<double>(cp - 48);
+			digits += 1;
+			i += 1;
+		}
+		if(i < v.length && v.codePointAt(i) == 46){
+			i += 1;
+			var scale: double = 1.0;
+			while(i < v.length){
+				var cp: int = v.codePointAt(i);
+				if(cp < 48 || cp > 57){
+					break;
+				}
+				scale = scale * 10.0;
+				result = result + cast<double>(cp - 48) / scale;
+				digits += 1;
+				i += 1;
+			}
+		}
+		if(i < v.length && (v.codePointAt(i) == 101 || v.codePointAt(i) == 69)){
+			i += 1;
+			var eneg: boolean = false;
+			if(i < v.length && v.codePointAt(i) == 45){
+				eneg = true;
+				i += 1;
+			}else if(i < v.length && v.codePointAt(i) == 43){
+				i += 1;
+			}
+			var e: int = 0;
+			while(i < v.length){
+				var cp: int = v.codePointAt(i);
+				if(cp < 48 || cp > 57){
+					break;
+				}
+				e = e * 10 + (cp - 48);
+				i += 1;
+			}
+			var k: int = 0;
+			while(k < e){
+				if(eneg){
+					result = result / 10.0;
+				}else {
+					result = result * 10.0;
+				}
+				k += 1;
+			}
+		}
+		if(digits == 0){
+			throw new IllegalArgumentException("Double.parseDouble: bad number");
+		}
+		if(neg){
+			result = -result;
+		}
+		return result;
+	}
+	override fn byteValue(): byte{
+		return cast<byte>(value);
+	}
+	override fn doubleValue(): double{
+		return value;
+	}
+	override fn floatValue(): float{
+		return cast<float>(value);
+	}
+	override fn intValue(): int{
+		return cast<int>(value);
+	}
+	override fn longValue(): long{
+		return cast<long>(value);
+	}
+	override fn shortValue(): short{
+		return cast<short>(value);
+	}
+	override fn toString(): String{
+		return String.valueOf(value);
+	}
+}
+public class Boolean{
+	public const value: boolean;
+	public Boolean(v: boolean): value(v){}
+	public static fn parseBoolean(v: String): boolean{
+		if(v == null){
+			return false;
+		}
+		return v == "true";
+	}
+	public fn booleanValue(): boolean{
+		return value;
+	}
+	override fn toString(): String{
+		return String.valueOf(value);
+	}
+}
+export { Number, Byte, Short, Character, Integer, Long, Float, Double, Boolean };

@@ -1,0 +1,2 @@
+public typealias Runnable = () -> void;
+export Runnable;

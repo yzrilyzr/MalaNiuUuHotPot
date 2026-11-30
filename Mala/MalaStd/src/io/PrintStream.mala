@@ -1,0 +1,37 @@
+public class PrintStream: OutputStream{
+	public var out: OutputStream;
+	public PrintStream(out: OutputStream): out(out){}
+	public fn print<T>(val: T){
+		write(String.valueOf(val));
+		flush();
+	}
+	public fn println<T>(val: T){
+		write(String.valueOf(val));
+		write("\r\n");
+		flush();
+	}
+	public fn println(null){
+		println("null");
+	}
+	public fn write(str: String){
+		// 直接用纯 utf8 字节数组（无 string_t 长度前缀），vm_stdout_write 按原始字节写
+		const utf8: byte[] = encodeCodePointsToUTF8(str.data(), str.length);
+		write(utf8);
+	}
+	override fn close(){
+		out.close();
+	}
+	override fn flush(){
+		out.flush();
+	}
+	override fn write(val: int){
+		out.write(val);
+	}
+	override fn write(buf: byte[]){
+		out.write(buf, 0, buf.length);
+	}
+	override fn write(buf: byte[], off: int, len: int){
+		out.write(buf, off, len);
+	}
+}
+export PrintStream;

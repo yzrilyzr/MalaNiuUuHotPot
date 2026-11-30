@@ -1,0 +1,7 @@
+// Java 风格 Future（简化：结果统一按 long 返回，调用点按需装箱）
+public interface Future{
+	virtual fn get(): long;
+	virtual fn isDone(): boolean;
+	virtual fn cancel(): boolean;
+}
+export Future;

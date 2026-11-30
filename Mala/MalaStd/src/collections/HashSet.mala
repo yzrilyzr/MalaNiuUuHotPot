@@ -1,0 +1,207 @@
+// java.util.HashSet 风格（按 Java API 命名）。
+// 底层用 E[] 线性存储：模板单态化后每种 E 一份代码，不依赖统一 Object.hashCode。
+public class HashSet<E>: Set<E>, Iterator<E>{
+	var elements: E[];
+	var count: int;
+	var iterIndex: int;
+	public HashSet(){
+		elements = new E[10];
+		count = 0;
+		iterIndex = 0;
+	}
+	public HashSet(initialCapacity: int){
+		var cap: int = initialCapacity;
+		if(cap < 1){
+			cap = 10;
+		}
+		elements = new E[cap];
+		count = 0;
+		iterIndex = 0;
+	}
+	public fn add(e: E): boolean{
+		this.ensureInit();
+		if(this.contains(e)){
+			return false;
+		}
+		this.ensureCapacity(count + 1);
+		elements[count] = e;
+		count += 1;
+		return true;
+	}
+	public fn addAll(other: HashSet<E>): boolean{
+		this.ensureInit();
+		if(other == null){
+			return false;
+		}
+		var changed: boolean = false;
+		var i: int = 0;
+		while(i < other.count){
+			if(this.add(other.elements[i])){
+				changed = true;
+			}
+			i += 1;
+		}
+		return changed;
+	}
+	public fn clear(): void{
+		this.ensureInit();
+		elements = new E[10];
+		count = 0;
+		iterIndex = 0;
+	}
+	public fn contains(e: E): boolean{
+		this.ensureInit();
+		return this.indexOf(e) >= 0;
+	}
+	public fn containsAll(other: HashSet<E>): boolean{
+		this.ensureInit();
+		if(other == null){
+			return false;
+		}
+		var i: int = 0;
+		while(i < other.count){
+			if(!this.contains(other.elements[i])){
+				return false;
+			}
+			i += 1;
+		}
+		return true;
+	}
+	public fn isEmpty(): boolean{
+		this.ensureInit();
+		return count == 0;
+	}
+	public fn remove(e: E): boolean{
+		this.ensureInit();
+		var i: int = this.indexOf(e);
+		if(i < 0){
+			return false;
+		}
+		this.removeAt(i);
+		return true;
+	}
+	public fn removeAll(other: HashSet<E>): boolean{
+		this.ensureInit();
+		if(other == null){
+			return false;
+		}
+		var changed: boolean = false;
+		var i: int = count - 1;
+		while(i >= 0){
+			if(other.contains(elements[i])){
+				this.removeAt(i);
+				changed = true;
+			}
+			i -= 1;
+		}
+		return changed;
+	}
+	public fn retainAll(other: HashSet<E>): boolean{
+		this.ensureInit();
+		if(other == null){
+			this.clear();
+			return true;
+		}
+		var changed: boolean = false;
+		var i: int = count - 1;
+		while(i >= 0){
+			if(!other.contains(elements[i])){
+				this.removeAt(i);
+				changed = true;
+			}
+			i -= 1;
+		}
+		return changed;
+	}
+	public fn size(): int{
+		this.ensureInit();
+		return count;
+	}
+	public fn toArray(): E[]{
+		this.ensureInit();
+		var out: E[] = new E[count];
+		var i: int = 0;
+		while(i < count){
+			out[i] = elements[i];
+			i += 1;
+		}
+		return out;
+	}
+	override fn hasNext(): boolean{
+		this.ensureInit();
+		return iterIndex < count;
+	}
+	override fn iterator(): Iterator<E>{
+		this.ensureInit();
+		iterIndex = 0;
+		return this;
+	}
+	override fn next(): E{
+		this.ensureInit();
+		if(iterIndex >= count){
+			throw new IndexOutOfBoundsException("HashSet.Iterator.next: no more elements");
+		}
+		var v: E = elements[iterIndex];
+		iterIndex += 1;
+		return v;
+	}
+	override fn toString(): String{
+		this.ensureInit();
+		var sb: StringBuilder = new StringBuilder();
+		sb.append("{");
+		var i: int = 0;
+		while(i < count){
+			if(i > 0){
+				sb.append(", ");
+			}
+			sb.append(String.valueOf(elements[i]));
+			i += 1;
+		}
+		sb.append("}");
+		return sb.toString();
+	}
+	fn ensureCapacity(minCapacity: int): void{
+		if(minCapacity <= elements.length){
+			return;
+		}
+		var cap: int = elements.length * 2;
+		if(cap < minCapacity){
+			cap = minCapacity;
+		}
+		var nb: E[] = new E[cap];
+		var i: int = 0;
+		while(i < count){
+			nb[i] = elements[i];
+			i += 1;
+		}
+		elements = nb;
+	}
+	fn ensureInit(): void{
+		if(elements == null){
+			elements = new E[10];
+			count = 0;
+			iterIndex = 0;
+		}
+	}
+	fn indexOf(e: E): int{
+		var i: int = 0;
+		while(i < count){
+			if(elements[i] == e){
+				return i;
+			}
+			i += 1;
+		}
+		return -1;
+	}
+	fn removeAt(index: int): void{
+		var blank: E = elements[count];
+		var i: int = index;
+		while(i < count - 1){
+			elements[i] = elements[i + 1];
+			i += 1;
+		}
+		count -= 1;
+		elements[count] = blank;
+	}
+}
+export HashSet;

@@ -1,0 +1,122 @@
+// 运行时异常（供标准库 throw 使用；编译器支持 throw 语句，
+// 当前 trap_entry 未设置时直接结束执行，try/catch 后续完善）。
+public interface Throwable{
+	public virtual fn getMessage(): String;
+}
+// 可恢复的异常
+public interface Exception: Throwable{}
+// 不可恢复的错误，终止线程
+public interface Error: Throwable{}
+// VM异常：线程栈溢出
+public class StackOverFlowError: Error{
+	public const message: String;
+	public StackOverFlowError(msg: String): message(msg){}
+	override virtual fn getMessage(): String{
+		return message;
+	}
+}
+// VM异常：线程栈下溢
+public class StackUnderFlowError: Error{
+	public const message: String;
+	public StackUnderFlowError(msg: String): message(msg){}
+	override virtual fn getMessage(): String{
+		return message;
+	}
+}
+// VM异常：线程内存访问越界
+public class MemoryAccessError: Error{
+	public const message: String;
+	public MemoryAccessError(msg: String): message(msg){}
+	override virtual fn getMessage(): String{
+		return message;
+	}
+}
+// VM异常：内存溢出，通常是在Memory allocate
+public class OutOfMemoryError: Error{
+	public const message: String;
+	public OutOfMemoryError(msg: String): message(msg){}
+	override virtual fn getMessage(): String{
+		return message;
+	}
+}
+// 一般运行时异常
+public class RuntimeException: Exception{
+	public const message: String;
+	public RuntimeException(msg: String): message(msg){}
+	override virtual fn getMessage(): String{
+		return message;
+	}
+}
+public class IOException: Exception{
+	public const message: String;
+	public IOException(msg: String): message(msg){}
+	override virtual fn getMessage(): String{
+		return message;
+	}
+}
+public class AccessViolationException: Exception{
+	public const message: String;
+	public AccessViolationException(msg: String): message(msg){}
+	override virtual fn getMessage(): String{
+		return message;
+	}
+}
+public class NullPointerException: Exception{
+	public const message: String;
+	public NullPointerException(): message(null){}
+	public NullPointerException(msg: String): message(msg){}
+	override virtual fn getMessage(): String{
+		return message;
+	}
+}
+public class ArithmeticException: Exception{
+	public const message: String;
+	public ArithmeticException(msg: String): message(msg){}
+	override virtual fn getMessage(): String{
+		return message;
+	}
+}
+public class IllegalArgumentException: Exception{
+	public const message: String;
+	public IllegalArgumentException(msg: String): message(msg){}
+	override virtual fn getMessage(): String{
+		return message;
+	}
+}
+public class IllegalStateException: Exception{
+	public const message: String;
+	public IllegalStateException(msg: String): message(msg){}
+	override virtual fn getMessage(): String{
+		return message;
+	}
+}
+public class InterruptedException: Exception{
+	public const message: String;
+	public InterruptedException(msg: String): message(msg){}
+	override virtual fn getMessage(): String{
+		return message;
+	}
+}
+public class IndexOutOfBoundsException: Exception{
+	public const message: String;
+	public IndexOutOfBoundsException(): message(null){}
+	public IndexOutOfBoundsException(index: int): message("Index out of range: " + index){}
+	public IndexOutOfBoundsException(msg: String): message(msg){}
+	override virtual fn getMessage(): String{
+		return message;
+	}
+}
+export { Throwable, Exception, Error };
+export StackOverFlowError;
+export StackUnderFlowError;
+export MemoryAccessError;
+export OutOfMemoryError;
+export RuntimeException;
+export IOException;
+export AccessViolationException;
+export NullPointerException;
+export ArithmeticException;
+export IllegalArgumentException;
+export IllegalStateException;
+export IndexOutOfBoundsException;
+export InterruptedException;

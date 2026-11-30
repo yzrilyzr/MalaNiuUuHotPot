@@ -1,0 +1,47 @@
+public const DOUBLE_UNIT: double = 1.0 / 9007199254740992.0;
+public const FLOAT_UNIT: float = 1.0f / 16777216.0f;
+public interface RandomGenerator{
+	// 核心抽象方法：由具体实现类（伪随机/真随机）提供
+	virtual fn next(bits: int): int;
+	// ========== 以下全是 DRY 的默认实现 ==========
+	virtual fn nextBoolean(): bool{
+		return next(1) != 0;
+	}
+	virtual fn nextDouble(): double{
+		var hi: long = cast<long>(next(26));
+		var lo: long = cast<long>(next(27));
+		var bits: long = (hi << 27) + lo;
+		return cast<double>(bits) * DOUBLE_UNIT;
+	}
+	virtual fn nextFloat(): float{
+		return cast<float>(next(24)) * FLOAT_UNIT;
+	}
+	virtual fn nextInt(): int{
+		return next(32);
+	}
+	virtual fn nextInt(bound: int): int{
+		if(bound <= 0)
+			throw new RuntimeException("BAD_BOUND");;
+		var r: int = next(31);
+		var m: int = bound - 1;
+		if((bound & m) == 0){
+			var prod: long = cast<long>(bound) * cast<long>(r);
+			return cast<int>(prod >> 31);
+		}
+		var u: int = r;
+		while(true){
+			r = u % bound;
+			if(u - r + m >= 0)
+				break;
+			u = next(31);
+		}
+		return r;
+	}
+	virtual fn nextLong(): long{
+		var hi: long = cast<long>(next(32));
+		var lo: long = cast<long>(next(32));
+		return (hi << 32) + lo;
+	}
+}
+
+export RandomGenerator;

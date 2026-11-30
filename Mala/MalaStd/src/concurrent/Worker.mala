@@ -1,0 +1,26 @@
+// 内部：一个任务一个 OS 线程。用 &this.runTask + cast<long>(this) 作为线程入口，
+// 避免捕获 lambda（编译器不支持闭包捕获 this）。
+public class Worker{
+	var threadID: NThreadHandle = 0L;
+	var task: Object;
+	public Worker(t: Object): task(t){}
+	public fn start(): void{
+		threadID = _cccccccc_thread_spawn(cast<long>(&this.runTask), 1048576, 1048576, cast<long>(this));
+	}
+	public fn runTask(): void{
+		if(task != null){
+			var t: Task = cast<Task>(task);
+			t.run();
+			task = null;
+		}
+	}
+	public fn join(): void{
+		if(threadID == 0L) return;
+		_cccccccc_thread_join(threadID, 0L, 0L);
+		threadID = 0L;
+	}
+	public fn isAlive(): boolean{
+		return threadID != 0L;
+	}
+}
+export Worker;

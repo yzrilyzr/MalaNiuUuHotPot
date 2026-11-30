@@ -1,0 +1,5 @@
+// 内部：可被线程入口执行的任务（FutureTask / RunnableTask 共用）
+public interface Task{
+	virtual fn run(): void;
+}
+export Task;

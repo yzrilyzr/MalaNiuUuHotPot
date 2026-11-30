@@ -1,0 +1,45 @@
+// 按照源码名称顺序，这个文件最先执行
+class StdOut: OutputStream{
+	override fn close(){}
+	override fn flush(){
+		_cccccccc_stdout_flush();
+	}
+	override fn write(buf: byte[], off: int, len: int){
+		_cccccccc_stdout_write(buf.data() + off, len);
+	}
+}
+class StdErr: OutputStream{
+	override fn close(){}
+	override fn flush(){
+		_cccccccc_stderr_flush();
+	}
+	override fn write(buf: byte[], off: int, len: int){
+		_cccccccc_stderr_write(buf.data() + off, len);
+	}
+}
+class StdIn: InputStream{
+	override fn close(){}
+	override fn read(buf: byte[], off: int, len: int): int{
+		var outLen: int = -1;
+		const st = _cccccccc_stdin_read(buf.data() + off, len, &outLen);
+		return outLen;
+	}
+}
+System.out = new PrintStream(new StdOut());
+System.err = new PrintStream(new StdErr());
+System.in = new StdIn();
+var _DefaultFS: NativeFileSystem;
+{
+	var h: NFileSystemHandle = 0;
+	const st: NativeIOStatus = _cccccccc_get_fs(0, &h);
+	if(st != NativeIOStatus.OK){
+		print("Native file system not available");
+		_DefaultFS = null;
+	}else {
+		_DefaultFS = new NativeFileSystem(h);
+	}
+}
+public fn getDefaultFileSystem(): FileSystem{
+	return _DefaultFS;
+}
+export getDefaultFileSystem;

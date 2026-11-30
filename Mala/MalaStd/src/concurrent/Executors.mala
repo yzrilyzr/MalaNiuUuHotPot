@@ -1,0 +1,20 @@
+// Java 风格线程池工厂
+public class Executors{
+	public static fn newCachedThreadPool(): ExecutorService{
+		return new ThreadPoolExecutor();
+	}
+	public static fn newFixedThreadPool(nThreads: int): ExecutorService{
+		// 当前简化实现按任务起线程，nThreads 只用于 API 兼容
+		return new ThreadPoolExecutor();
+	}
+	public static fn newSingleThreadExecutor(): ExecutorService{
+		return new ThreadPoolExecutor();
+	}
+	public static fn callable(task: Runnable, result: long): LongCallable{
+		return [task, result](): long -> {
+			task();
+			return result;
+		};
+	}
+}
+export Executors;

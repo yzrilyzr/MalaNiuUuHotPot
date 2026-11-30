@@ -1,0 +1,14 @@
+public interface OutputStream{
+	virtual fn close(){}
+	virtual fn flush(){}
+	virtual fn write(val: int){
+		const arr: byte[1];
+		arr[0] = cast<byte>(val & 0xff);
+		write(arr);
+	}
+	virtual fn write(buf: byte[]): void{
+		write(buf, 0, buf.length);
+	}
+	virtual fn write(buf: byte[], off: int, len: int): void;
+}
+export OutputStream;

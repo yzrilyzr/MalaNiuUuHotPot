@@ -1,0 +1,33 @@
+// item 23：弱引用（规范 L291：标准库提供 WeakRef<T> 用于弱引用，get() 返回引用或者 null（强引用为 0 后））
+//
+// 对象头布局：+0 __strong_ref、+8 __weak_ref、+16 __class_meta_ptr
+// 弱引用不动强引用计数。只要还有弱引用，强引用归零时**不 free** 对象内存，
+// 这样 get() 才能安全地读 +0 判断"对象已死"并返回 null；最后一个弱引用析构时
+// 若发现强引用已归零，才由 __niuuu_memory_free 真正 free（析构早已在强引用归零时跑过）。
+//
+// 这里只用符号表打了 IR_EMIT 标签的基础内建：atomic_add / strong_ref / weak_ref /
+// memory_free。所有复合语义都由 AST Lowering 和这份源码用普通表达式拼出来。
+public class WeakRef<T>{
+	const target: T*;
+	public WeakRef(o: T): target(o){
+		__niuuu_atomic_add(__niuuu_weak_ref(o), 1);
+	}
+	~WeakRef(){
+		var old: int64 = __niuuu_atomic_add(__niuuu_weak_ref(target), -1);
+		if(old == 1 && *__niuuu_strong_ref(target) == 0){
+			__niuuu_memory_free(cast<byte*>(target));
+		}
+	}
+	// 目标对象是否还活着（强引用计数非 0）。等价于 get() != null，但不涉及引用类型返回值的推断。
+	public fn alive(): boolean{
+		return *__niuuu_strong_ref(target) != 0;
+	}
+	public fn get(): T{
+		if(*__niuuu_strong_ref(target) == 0){
+			return null;
+		}
+		//vm_print_long(*__niuuu_strong_ref(target));
+		return target;
+	}
+}
+export WeakRef;

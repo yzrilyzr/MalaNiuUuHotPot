@@ -1,0 +1,96 @@
+// ---- 编译器问题记录（C-xx 索引见 worklog.md，开放项见 todo.md，留给编译器修复）----
+// [C-06]/[C-08] 跨模块接口方法增删会让 std 与使用方各自算出的 VTable 槽错位：
+//   实测补完 Java API 接口后 FunctionPointerTest 的 null 调用哨兵被误执行，
+//   Java VM 回归多出 `Assert equal failed: result: 0, expected: 1`。
+//   因此本文件**必须保持现有接口形态，不得新增/删除方法**。
+//   Java API 风格的目标签名以注释形式保留在文件尾，待编译器修复后启用。
+// [C-02] `Iterable.forEach` 默认实现里的 `for(var e in this)` 依赖循环变量类型推断；
+//   无显式类型时编译器会推成 auto/null 并报「无法解析函数重载」，故 for-in 需显式类型。
+// 按用户要求：标准库中因编译器实现不了的部分一律注释掉，不留"看起来能跑"的错误实现。
+public typealias ReduceFunc<E> = (E, E) -> E;
+public interface Iterable<E>{
+	virtual fn forEach(action: (E) -> void): void{
+		for(var e in this){
+			action(e);
+		}
+	}
+	virtual fn iterator(): Iterator<E>;
+	virtual fn reduce(action: ReduceFunc<E>, initVal: E): E{
+		return initVal;
+	}
+}
+public interface Iterator<E>{
+	virtual fn hasNext(): boolean;
+	virtual fn next(): E;
+}
+public interface ListIterator<E>: Iterator<E>{}
+public interface Collection<E>: Iterable<E>{}
+public interface List<E>: Collection<E>{}
+public interface Set<E>: Collection<E>{}
+public interface Queue<E>: Collection<E>{}
+public interface Deque<E>: Queue<E>{}
+public interface SortedSet<E>: Set<E>{}
+public interface NavigableSet<E>: SortedSet<E>{}
+public interface Map<K, V>{}
+public interface MapEntry<K, V>{}
+public interface SortedMap<K, V>: Map<K, V>{}
+public interface NavigableMap<K, V>: SortedMap<K, V>{}
+// 集合接口必须导出：用户代码要能写 `class X: Iterable<int>` / `fn iterator(): Iterator<int>`
+// （for-in 的迭代器协议就是这套接口）。未 export 的类型不会注册进依赖方符号表 →
+// main 模块里 `Iterator<int>` 报「未定义的类型」。
+// 注意：**不要给这些接口新增方法**。跨模块 VTable 槽由 std 与使用方各自计算，
+// 增删方法会让 FunctionPointerTest 的 null 调用哨兵被误执行（实测 2026-11-09）。
+// Collections 工具类因此对具体容器类重载，而不是按接口调用。
+export { Iterable, Iterator, ListIterator, Collection, List, Set, Queue, Deque, SortedSet, NavigableSet, Map, MapEntry, SortedMap, NavigableMap };
+// ---- [C-06]/[C-08] 编译器修复后应恢复的 Java API 风格接口（当前整体注释）----
+// interface Iterable<E>{
+// 	virtual fn iterator(): Iterator<E>;
+// 	virtual fn forEach(action: (E) -> void): void;
+// }
+// interface Iterator<E>{
+// 	virtual fn hasNext(): boolean;
+// 	virtual fn next(): E;
+// 	virtual fn remove(): void;
+// }
+// interface Collection<E>: Iterable<E>{
+// 	virtual fn size(): int;
+// 	virtual fn isEmpty(): boolean;
+// 	virtual fn clear(): void;
+// 	virtual fn add(e: E): boolean;
+// 	virtual fn remove(o: Object): boolean;
+// 	virtual fn contains(o: Object): boolean;
+// 	virtual fn toArray(): E[];
+// }
+// interface List<E>: Collection<E>{
+// 	virtual fn get(index: int): E;
+// 	virtual fn set(index: int, e: E): E;
+// 	virtual fn add(index: int, e: E): void;
+// 	virtual fn remove(index: int): E;
+// 	virtual fn indexOf(o: Object): int;
+// 	virtual fn lastIndexOf(o: Object): int;
+// }
+// interface Set<E>: Collection<E>{}
+// interface Queue<E>: Collection<E>{
+// 	virtual fn offer(e: E): boolean;
+// 	virtual fn peek(): E;
+// 	virtual fn poll(): E;
+// }
+// interface Deque<E>: Queue<E>{
+// 	virtual fn addFirst(e: E): void;
+// 	virtual fn addLast(e: E): void;
+// 	virtual fn getFirst(): E;
+// 	virtual fn getLast(): E;
+// 	virtual fn removeFirst(): E;
+// 	virtual fn removeLast(): E;
+// }
+// interface Map<K, V>{
+// 	virtual fn size(): int;
+// 	virtual fn isEmpty(): boolean;
+// 	virtual fn clear(): void;
+// 	virtual fn put(key: K, value: V): V;
+// 	virtual fn get(key: K): V;
+// 	virtual fn remove(key: K): V;
+// 	virtual fn containsKey(key: K): boolean;
+// }
+// 注意：这些目标签名在 C-06/C-08 修复前必须保持注释，否则跨模块 VTable 槽错位。
+// Collections 工具类因此只能对具体容器类重载，不能按接口参数调用（另见 C-01）。

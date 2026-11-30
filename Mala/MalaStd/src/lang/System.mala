@@ -1,0 +1,65 @@
+// 系统工具类（malabehavior 标准库 lang）
+public class System{
+	public static var out: PrintStream;
+	public static var err: PrintStream;
+	public static var in: InputStream;
+	public static fn arraycopy<T>(src: T[], srcOffset: int, dst: T[], dstOffset: int, length: int): void{
+		//不接受原始指针
+		if(length == 0)
+			return;
+		if(src == null)
+			throw new NullPointerException("src == null");;
+		if(dst == null)
+			throw new NullPointerException("dst == null");;
+		Arrays.checkRange(src.length, srcOffset, srcOffset + length);
+		Arrays.checkRange(dst.length, dstOffset, dstOffset + length);
+		if(__niuuu_is_trivially_copyable(T)){
+			if(src == dst && srcOffset < dstOffset){
+				// 向后拷贝，使用memmove
+				__niuuu_memory_move(cast<byte*>(dst.data() + dstOffset), cast<byte*>(src.data() + srcOffset), length * __niuuu_sizeof(T));
+			}else {
+				__niuuu_memory_copy(cast<byte*>(dst.data() + dstOffset), cast<byte*>(src.data() + srcOffset), length * __niuuu_sizeof(T));
+			}
+		}else {
+			// 对于非平凡类型，使用赋值操作
+			if(src == dst){
+				// 同一数组内的拷贝
+				if(srcOffset < dstOffset){
+					// 向后拷贝，需要从后往前避免覆盖
+					for(var i: int = length; i > 0; --i){
+						dst[dstOffset + i - 1] = src[srcOffset + i - 1];
+					}
+				}else {
+					// 向前拷贝，正常顺序
+					for(var i: int = 0; i < length; ++i){
+						dst[dstOffset + i] = src[srcOffset + i];
+					}
+				}
+			}else {
+				// 不同数组间的拷贝
+				for(var i: int = 0; i < length; ++i){
+					dst[dstOffset + i] = src[srcOffset + i];
+				}
+			}
+		}
+	}
+	public static fn currentTimeMillis(): long{
+		return _cccccccc_time_now_ms();
+	}
+	public static fn exit(code: int): long{
+		return _cccccccc_exit(code);
+	}
+	public static fn nanoTime(): long{
+		return _cccccccc_time_nanos();
+	}
+}
+public fn print<T>(val: T): void{
+	System.out.println(val);
+}
+// null 的**第一级精确锚点**（重载解析金字塔第 1 级：null 字面量 → null 专属形参）。
+// 没有它的话 `print(null)` 只能去推 T，而 null 不携带类型信息 → 编译错误（有意为之：
+// 静默把 null 推成某个引用类型就是玄学 bug 的源头）。需要打印 null 就在这里显式声明。
+public fn print(null): void{
+	System.out.println(null);
+}
+export { System, print };

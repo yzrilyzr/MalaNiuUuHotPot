@@ -1,0 +1,16 @@
+public interface DataOutput{
+	virtual fn write(b: int): void;
+	virtual fn write(b: byte[]): void{
+		write(b, 0, b.length);
+	}
+	virtual fn write(b: byte[], off: int, len: int): void;
+	virtual fn writeBoolean(v: boolean): void;
+	virtual fn writeByte(v: int): void;
+	virtual fn writeChar(v: int): void;
+	virtual fn writeDouble(v: double): void;
+	virtual fn writeFloat(v: float): void;
+	virtual fn writeInt(v: int): void;
+	virtual fn writeLong(v: long): void;
+	virtual fn writeShort(v: int): void;
+	virtual fn writeUTF(v: String): void;
+}

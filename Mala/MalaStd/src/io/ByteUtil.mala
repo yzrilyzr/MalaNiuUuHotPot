@@ -1,0 +1,30 @@
+public class ByteUtil{
+	public static fn fromByteArrType(ptr: byte*): byte[]{
+		var len: long;
+		var realLen = readVarInt(ptr, len);
+		return SharedArray<byte>.wrap_ref(ptr + realLen, cast<int>(len));
+	}
+	public static fn readVarInt(buffer: byte*, result: long&): int{
+		result = 0;
+		var shift: long = 0;
+		var index: int = 0;
+		while(true){
+			var byte: byte = buffer[index++];
+			// 1. 提取低 7 位，并左移拼接
+			result |= cast<long>(byte & 0x7F) << shift;
+			// 2. 检查最高位，如果为 0 则说明解码结束
+			if((byte & 0x80) == 0){
+				break;
+			}
+			// 3. 准备处理下一个 7 位
+			shift += 7;
+			// 安全保护：64位整数最多需要 10 个字节
+			if(shift >= 64){
+				// 处理溢出或非法数据
+				break;
+			}
+		}
+		return index;
+	}
+}
+export ByteUtil;

@@ -1,0 +1,9 @@
+// 把 Runnable 包成 Task，供 execute() 提交（没有返回值）
+public class RunnableTask: Task{
+	var runnable: Runnable;
+	public RunnableTask(task: Runnable): runnable(task){}
+	override fn run(): void{
+		if(runnable != null) runnable();
+	}
+}
+export RunnableTask;

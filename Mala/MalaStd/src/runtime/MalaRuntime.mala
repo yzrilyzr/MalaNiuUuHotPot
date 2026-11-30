@@ -1,0 +1,80 @@
+// 麻辣烫
+// IO 状态 (只给IO函数用)
+public enum NativeIOStatus: int{
+	FFI_UNAVAILABLE = -3;
+	INVALID_HANDLE = -2;
+	IO_FAIL = -1;
+	OK = 0;
+}
+public typealias NThreadHandle = long;
+public typealias NFileSystemHandle = long;
+public typealias NFileHandle = long;
+public typealias NDirHandle = long;
+// 线程相关
+public native fn _cccccccc_thread_spawn(globalEntry: long, stack_size: int, tls_size: int, param: long): NThreadHandle;
+public native fn _cccccccc_thread_join(threadId: NThreadHandle, millis: long, nanos: long): int;
+public native fn _cccccccc_thread_yield(): void;
+public native fn _cccccccc_thread_sleep(millis: long, nanos: long): void;
+public native fn _cccccccc_thread_current_id(): NThreadHandle;
+public native fn _cccccccc_thread_set_name(threadId: NThreadHandle, name: byte*, len: int): void;
+// 文件系统
+public native fn _cccccccc_get_fs(fsID: long, outHandle: NFileSystemHandle*): NativeIOStatus;
+public native fn _cccccccc_fs_open(fsHandle: NFileSystemHandle, modeFlags: FsOpenMode, path: byte*, len: int, outHandle: NFileHandle*): NativeIOStatus;
+public native fn _cccccccc_fs_close(fsHandle: NFileSystemHandle, fd: NFileHandle): NativeIOStatus;
+public native fn _cccccccc_fs_read(fsHandle: NFileSystemHandle, fd: NFileHandle, buf: byte*, inLen: int, outLen: int*): NativeIOStatus;
+public native fn _cccccccc_fs_write(fsHandle: NFileSystemHandle, fd: NFileHandle, buf: byte*, len: int): NativeIOStatus;
+public native fn _cccccccc_fs_seek(fsHandle: NFileSystemHandle, fd: NFileHandle, offset: long, whence: int, outNewPos: long*): NativeIOStatus;
+public native fn _cccccccc_fs_delete(fsHandle: NFileSystemHandle, path: byte*, len: int): NativeIOStatus;
+public native fn _cccccccc_fs_rename(fsHandle: NFileSystemHandle, oldPath: byte*, oldLen: int, newPath: byte*, newLen: int): NativeIOStatus;
+public native fn _cccccccc_fs_get_attr(fsHandle: NFileSystemHandle, attr: FileAttributes*, path: byte*, len: int): NativeIOStatus;
+// 文件系统 - 路径
+public native fn _cccccccc_dir_open(fsHandle: NFileSystemHandle, path: byte*, len: int, outHandle: NDirHandle*): NativeIOStatus;
+public native fn _cccccccc_dir_read(fsHandle: NFileSystemHandle, dir: NDirHandle, buf: byte*, inLen: int, outLen: int*): NativeIOStatus;
+public native fn _cccccccc_dir_close(fsHandle: NFileSystemHandle, dir: NDirHandle): NativeIOStatus;
+// 套接字
+//public native fn _cccccccc_socket_open(): long;
+//public native fn _cccccccc_socket_connect(fd: long, host: byte*, hostLen: int, port: int): int;
+//public native fn _cccccccc_socket_send(fd: long, buf: byte*, len: int): int;
+//public native fn _cccccccc_socket_recv(fd: long, buf: byte*, len: int): int;
+//public native fn _cccccccc_socket_close(fd: long): int;
+//public native fn _cccccccc_get_hostbyname(host: byte*, hostLen: int, addr: byte*, addrLen: int): int;
+//public native fn _cccccccc_socket_set_option(fd: long, option: int, value: int): int;
+//public native fn _cccccccc_socket_get_peer_info(fd: long, addr: byte*, len: int): int;
+// 时间
+public native fn _cccccccc_time_now_ms(): long;
+public native fn _cccccccc_time_nanos(): long;
+// 进程
+public native fn _cccccccc_exit(code: int): void;
+//public native fn _cccccccc_get_pid(): int;
+// 环境
+//public native fn _cccccccc_getenv(name: byte*, len: int): byte*;
+// 安全相关
+public native fn _cccccccc_get_entropy(buf: byte*, len: int): NativeIOStatus; // OS熵源
+// 标准 IO（UTF8）
+public native fn _cccccccc_stdout_write(arr: byte*, len: int): NativeIOStatus;
+public native fn _cccccccc_stdout_flush(): NativeIOStatus;
+public native fn _cccccccc_stderr_write(arr: byte*, len: int): NativeIOStatus;
+public native fn _cccccccc_stderr_flush(): NativeIOStatus;
+public native fn _cccccccc_stdin_read(arr: byte*, inLen: int, outLen: int*): NativeIOStatus;
+// 数学
+public native fn _cccccccc_math_sin(v: double): double;
+public native fn _cccccccc_math_cos(v: double): double;
+public native fn _cccccccc_math_tan(v: double): double;
+public native fn _cccccccc_math_asin(v: double): double;
+public native fn _cccccccc_math_acos(v: double): double;
+public native fn _cccccccc_math_atan(v: double): double;
+public native fn _cccccccc_math_log(v: double): double;
+public native fn _cccccccc_math_log10(v: double): double;
+public native fn _cccccccc_math_exp(v: double): double; //不一定会有
+public native fn _cccccccc_math_cbrt(v: double): double; //不一定会有
+public native fn _cccccccc_math_ceil(v: double): double; //不一定会有
+public native fn _cccccccc_math_floor(v: double): double; //不一定会有
+public native fn _cccccccc_math_rint(v: double): double; //不一定会有
+public native fn _cccccccc_math_atan2(y: double, x: double): double;
+public native fn _cccccccc_math_pow(x: double, y: double): double;
+public native fn _cccccccc_math_sinh(v: double): double;
+public native fn _cccccccc_math_cosh(v: double): double;
+public native fn _cccccccc_math_tanh(v: double): double;
+public native fn _cccccccc_math_hypot(x: double, y: double): double; //不一定会有
+public native fn _cccccccc_math_expm1(v: double): double;
+public native fn _cccccccc_math_log1p(v: double): double;

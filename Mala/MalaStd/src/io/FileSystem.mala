@@ -1,0 +1,53 @@
+public enum FsOpenMode: int{
+	READ = 1;
+	WRITE = 0b10;
+	CREATE = 0b100;
+	APPEND = 0b1000;
+	TRUNCATE = 0b10000;
+}
+public enum FileFlag: int{
+	EXISTS = 1;
+	IS_FILE = 0b10;
+	IS_DIR = 0b100;
+	IS_SYMLINK = 0b1000;
+	READABLE = 0b10000;
+	WRITABLE = 0b100000;
+}
+public struct FileAttributes{
+	var flags: FileFlag;
+	var size: long;
+	var lastModified: long;
+}
+public interface FileSystem{
+	virtual fn delete(path: String): void;
+	virtual fn exists(path: String): boolean{
+		var attr: FileAttributes = getAttr(path);
+		return (attr.flags & FileFlag.EXISTS) != 0;
+	}
+	virtual fn getAttr(path: String): FileAttributes;
+	virtual fn isDirectory(path: String): boolean{
+		var attr: FileAttributes = getAttr(path);
+		return (attr.flags & FileFlag.IS_DIR) != 0;
+	}
+	virtual fn isFile(path: String): boolean{
+		var attr: FileAttributes = getAttr(path);
+		return (attr.flags & FileFlag.IS_FILE) != 0;
+	}
+	virtual fn lastModified(path: String): long{
+		return getAttr(path).lastModified;
+	}
+	virtual fn list(path: String): String[];
+	virtual fn mkdir(path: String, createParents: boolean): void;
+	virtual fn open(path: String, mode: FsOpenMode): FileHandle;
+	virtual fn rename(oldPath: String, newPath: String): void;
+	virtual fn size(path: String): long{
+		return getAttr(path).size;
+	}
+}
+public interface FileHandle{
+	virtual fn close(): void;
+	virtual fn read(buf: byte[], off: int, len: int): int;
+	virtual fn seek(pos: long): void;
+	virtual fn write(buf: byte[], off: int, len: int): void;
+}
+export { FileHandle, FileSystem, FsOpenMode, FileAttributes, FileFlag };

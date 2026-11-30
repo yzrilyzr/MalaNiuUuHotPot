@@ -1,0 +1,13 @@
+{
+  "name": "std",
+  "version": "1.0.0",
+  "description": "Mala 标准库",
+  "instruction": "D:\\Projects\\Java\\libs\\NiuUuCompiler\\testfile\\vmgen\\vm_instructions.jo",
+  "nativeFunctions": "D:\\Projects\\Java\\libs\\NiuUuCompiler\\malaproject\\MalaStd\\native\\vm_native_functions.jo",
+  "stdTranslate": "D:\\Projects\\Java\\libs\\NiuUuCompiler\\malaproject\\MalaStd\\std.properties",
+  "independentSymbolFile": true,
+  "obfuscator": true,
+  "optimizeLevel": 0,
+  "dependencies": [],
+  "repositories": []
+}

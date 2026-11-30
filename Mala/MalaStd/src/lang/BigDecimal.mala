@@ -1,0 +1,47 @@
+public class BigDecimal: Number{
+	private var value: String;
+	public BigDecimal(s: String): value(s){}
+	public static fn valueOf(val: String): BigDecimal{
+		return new BigDecimal(val);
+	}
+	override fn byteValue(): byte{
+		return cast<byte>(this.intValue());
+	}
+	override fn doubleValue(): double{
+		return Double.parseDouble(this.value);
+	}
+	override fn floatValue(): float{
+		return cast<float>(this.doubleValue());
+	}
+	override fn intValue(): int{
+		return cast<int>(this.longValue());
+	}
+	override fn longValue(): long{
+		// 解析字符串的整数部分（截断小数）
+		return parseLongTruncated(this.value);
+	}
+	override fn shortValue(): short{
+		return cast<short>(this.intValue());
+	}
+	private static fn parseLongTruncated(s: String): long{
+		var result: long = 0L;
+		var negative: bool = false;
+		var i: int = 0;
+		// String 支持 charAt(i)（不是 `s[i]`：String 没有 operator[]，旧编译器
+		// 会把它当指针算术读对象头）
+		if(s.length > 0 && (s.charAt(0) == '-' || s.charAt(0) == '+')){
+			negative = s.charAt(0) == '-';
+			i = 1;
+		}
+		while(i < s.length && s.charAt(i) != '.' && s.charAt(i) != 'e' && s.charAt(i) != 'E'){
+			var c: int = cast<int>(s.charAt(i)) - cast<int>('0');
+			if(c < 0 || c > 9){
+				throw new RuntimeException("Invalid BigDecimal: " + s);
+			}
+			result = result * 10L + cast<long>(c);
+			i = i + 1;
+		}
+		return negative ? (-result) : result;
+	}
+}
+export BigDecimal;

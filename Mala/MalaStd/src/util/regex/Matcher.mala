@@ -1,0 +1,456 @@
+// java.util.regex.Matcher 风格（按 Java API 命名）
+//
+// 匹配引擎：对 Pattern 编译出的 AST 做**递归回溯**。
+// 难点是 CONCAT / REP / GROUP 需要「匹配完当前节点后还要继续做什么」——
+// 这里用**显式续延栈**（contTask/contA/contB 三个平行数组）而不是动态创建节点，
+// 因为 Mala 泛型是模板单态化（类似宏替换），动态构造模板节点会踩 C-01/C-03/C-04。
+//
+// 续延任务编码：
+//   t == 3      ENDGROUP0   写 caps[1]（整体匹配结束位置）
+//   t == 1      ENDGROUP    a=分组号，写 caps[2a+1]
+//   t == 2      REPCONT     a=REP 节点号，b=已重复次数
+//   t >= 100    普通 AST 节点：节点号 = t-100
+//
+// ---- 编译器问题记录（C-xx 索引见 worklog.md，开放项见 todo.md，留给编译器修复）----
+// [C-06] 不新增接口方法；[C-07] 不使用模板容器，全部用显式的 int[] 值语义平行数组。
+// [C-09] 不使用 cast<数值装箱类>(Object)。
+//
+// ARC：Matcher 强引用 Pattern（见 Pattern.mala 的 WeakRef 弱缓存），
+// 所有 AST/捕获/续延数组由 Matcher 单向持有，没有回指，不存在强引用环。
+// 输入码点切片 → String（String 没有公开的 substring，复用 StringBuilder.mala 用过的
+// _StringData / String 同模块构造）
+fn rxSlice(data: int[], from: int, to: int): String{
+	var len: int = to - from;
+	if(len < 0){
+		len = 0;
+	}
+	var cap: int = len;
+	if(cap < 1){
+		cap = 1;
+	}
+	var buf: int[] = new int[cap];
+	var i: int = from;
+	while(i < to){
+		buf[i - from] = data[i];
+		i += 1;
+	}
+	return new String(buf);
+}
+public class Matcher{
+	public var owner: Pattern;
+	public var input: String;
+	var data: int[];
+	var ilen: int;
+	var kind: int[];
+	var na: int[];
+	var nb: int[];
+	var nc: int[];
+	var cls: int[];
+	var root: int;
+	var nodeCount: int;
+	var flags: int;
+	var nGroups: int;
+	var caps: int[];
+	var contTask: int[];
+	var contA: int[];
+	var contB: int[];
+	var contTop: int;
+	var loopMark: int[];
+	var maxDepth: int;
+	var lastStart: int;
+	var lastEnd: int;
+	var findPos: int;
+	var hasMatch: boolean;
+	public Matcher(p: Pattern, s: String){
+		owner = p;
+		// 共享 Pattern 的编译结果（引用，不复制数据）
+		kind = p.kind;
+		na = p.na;
+		nb = p.nb;
+		nc = p.nc;
+		cls = p.cls;
+		root = p.root;
+		nodeCount = p.nodeCount;
+		flags = p.flagBits;
+		nGroups = p.nGroups;
+		caps = new int[(nGroups + 1) * 2];
+		loopMark = new int[nodeCount + 1];
+		contTask = new int[8100];
+		contA = new int[8100];
+		contB = new int[8100];
+		contTop = 0;
+		maxDepth = 8000;
+		lastStart = -1;
+		lastEnd = -1;
+		findPos = 0;
+		hasMatch = false;
+		this.assignInput(s);
+	}
+	public fn end(): int{
+		if(!hasMatch){
+			return -1;
+		}
+		return lastEnd;
+	}
+	public fn end(index: int): int{
+		if(!hasMatch || index < 0 || index > nGroups){
+			return -1;
+		}
+		return caps[		2 * index + 1];
+	}
+	public fn find(): boolean{
+		var s: int = findPos;
+		if(hasMatch && lastEnd <= lastStart){
+			s = lastStart + 1; // 零宽匹配：前进一格，避免死循环
+		}
+		if(s < 0){
+			s = 0;
+		}
+		if(s > ilen){
+			s = ilen;
+		}
+		while(s <= ilen){
+			if(this.attemptFrom(s, false)){
+				findPos = lastEnd;
+				if(lastEnd <= lastStart){
+					findPos = lastEnd + 1;
+				}
+				return true;
+			}
+			s += 1;
+		}
+		hasMatch = false;
+		return false;
+	}
+	public fn find(start: int): boolean{
+		this.reset();
+		findPos = start;
+		return this.find();
+	}
+	public fn group(): String{
+		if(!hasMatch){
+			throw new RuntimeException("Matcher.group: no match");
+		}
+		return rxSlice(data, lastStart, lastEnd);
+	}
+	public fn group(index: int): String{
+		if(!hasMatch){
+			throw new RuntimeException("Matcher.group: no match");
+		}
+		if(index < 0 || index > nGroups){
+			throw new RuntimeException("Matcher.group: bad index");
+		}
+		var s: int = caps[2 * index];
+		var e: int = caps[2 * index + 1];
+		if(s < 0 || e < 0){
+			return null;
+		}
+		return rxSlice(data, s, e);
+	}
+	public fn groupCount(): int{
+		return nGroups;
+	}
+	public fn lookingAt(): boolean{
+		return this.attemptFrom(0, false);
+	}
+	public fn matches(): boolean{
+		return this.attemptFrom(0, true);
+	}
+	public fn pattern(): Pattern{
+		return owner;
+	}
+	public fn reset(): Matcher{
+		findPos = 0;
+		lastStart = -1;
+		lastEnd = -1;
+		hasMatch = false;
+		var i: int = 0;
+		while(i < caps.length){
+			caps[i] = -1;
+			i += 1;
+		}
+		return this;
+	}
+	public fn reset(s: String): Matcher{
+		this.reset();
+		this.assignInput(s);
+		return this;
+	}
+	public fn start(): int{
+		if(!hasMatch){
+			return -1;
+		}
+		return lastStart;
+	}
+	public fn start(index: int): int{
+		if(!hasMatch || index < 0 || index > nGroups){
+			return -1;
+		}
+		return caps[		2 * index];
+	}
+	override fn toString(): String{
+		return String.valueOf(this.start()) + "-" + String.valueOf(this.end());
+	}
+	fn assignInput(s: String): void{
+		input = s;
+		if(s == null){
+			data = new int[1];
+			ilen = 0;
+		}else {
+			data = s.data();
+			ilen = s.length;
+		}
+		var i: int = 0;
+		while(i < caps.length){
+			caps[i] = -1;
+			i += 1;
+		}
+	}
+	fn attemptFrom(s: int, requireEnd: boolean): boolean{
+		contTop = 0;
+		var i: int = 0;
+		while(i < caps.length){
+			caps[i] = -1;
+			i += 1;
+		}
+		i = 0;
+		while(i < loopMark.length){
+			loopMark[i] = -1;
+			i += 1;
+		}
+		caps[0] = s;
+		this.rxPush(3, 0, 0); // 栈底：记录 group0 结束位置
+		var lim: int = ilen * 4 + 1000;
+		if(lim > 8000){
+			lim = 8000;
+		}
+		maxDepth = lim;
+		var end: int = this.rxRun(root, s, 0);
+		if(end < 0){
+			return false;
+		}
+		if(requireEnd && end != ilen){
+			return false;
+		}
+		caps[1] = end;
+		lastStart = s;
+		lastEnd = end;
+		hasMatch = true;
+		return true;
+	}
+	fn rxCharEq(a: int, b: int): boolean{
+		if(a == b){
+			return true;
+		}
+		// 未开 i flag
+		if((flags & 1) == 0){
+			return false;
+		}
+		var x: int = a;
+		var y: int = b;
+		if(x >= 65 && x <= 90){
+			x += 32;
+		}
+		if(y >= 65 && y <= 90){
+			y += 32;
+		}
+		return x == y;
+	}
+	fn rxInClass(c: int, off: int, pairs: int, neg: int): boolean{
+		var ch: int = c;
+		var ci: boolean = (flags & 1) != 0;
+		if(ci && ch >= 65 && ch <= 90){
+			ch += 32;
+		}
+		var hit: boolean = false;
+		var i: int = 0;
+		while(i < pairs){
+			var lo: int = cls[off + i * 2];
+			var hi: int = cls[off + i * 2 + 1];
+			if(ch >= lo && ch <= hi){
+				hit = true;
+			}
+			if(ci && lo >= 65 && lo <= 90 && hi >= 65 && hi <= 90){
+				if(ch >= lo + 32 && ch <= hi + 32){
+					hit = true;
+				}
+			}
+			i += 1;
+		}
+		if(neg != 0){
+			return !hit;
+		}
+		return hit;
+	}
+	fn rxNext(pos: int, depth: int): int{
+		if(depth > maxDepth){
+			return -1;
+		}
+		if(contTop <= 0){
+			return pos;
+		}
+		contTop -= 1;
+		var t: int = contTask[contTop];
+		var a: int = contA[contTop];
+		var b: int = contB[contTop];
+		if(t == 3){
+			caps[1] = pos;
+			return this.rxNext(pos, depth + 1);
+		}
+		if(t == 1){
+			var old: int = caps[2 * a + 1];
+			caps[2 * a + 1] = pos;
+			var r: int = this.rxNext(pos, depth + 1);
+			if(r < 0){
+				caps[2 * a + 1] = old;
+			}
+			return r;
+		}
+		if(t == 2){
+			return this.rxRep(a, b, pos, depth + 1);
+		}
+		return this.rxRun(t - 100, pos, depth + 1);
+	}
+	fn rxPush(task: int, a: int, b: int): void{
+		if(contTop >= contTask.length){
+			return;
+		}
+		contTask[contTop] = task;
+		contA[contTop] = a;
+		contB[contTop] = b;
+		contTop += 1;
+	}
+	fn rxRep(node: int, count: int, pos: int, depth: int): int{
+		if(depth > maxDepth){
+			return -1;
+		}
+		var child: int = na[node];
+		var mn: int = nb[node];
+		var mx: int = nc[node];
+		// 有效重复上限：每次有效重复至少消耗一个码点，空匹配重复无意义，
+		// 用它 + maxDepth 双保险避免 (a*)* 这类可空 body 的无限递归。
+		var cap: int = count + ilen + 1;
+		if(mx >= 0 && mx < cap){
+			cap = mx;
+		}
+		if(count < mn){
+			var t0: int = contTop;
+			this.rxPush(2, node, count + 1);
+			var r0: int = this.rxRun(child, pos, depth + 1);
+			if(r0 < 0){
+				contTop = t0;
+			}
+			return r0;
+		}
+		if(count >= cap){
+			return this.rxNext(pos, depth + 1);
+		}
+		var mark: int = pos + 1;
+		if(loopMark[node] == mark){
+			return this.rxNext(pos, depth + 1);
+		}
+		var oldMark: int = loopMark[node];
+		loopMark[node] = mark;
+		var t: int = contTop;
+		this.rxPush(2, node, count + 1);
+		var r: int = this.rxRun(child, pos, depth + 1);
+		if(r >= 0){
+			return r;
+		}
+		contTop = t;
+		loopMark[node] = oldMark;
+		return this.rxNext(pos, depth + 1);
+	}
+	fn rxRun(node: int, pos: int, depth: int): int{
+		if(depth > maxDepth){
+			return -1;
+		}
+		var k: int = kind[node];
+		if(k == 0){
+			// EMPTY
+			return this.rxNext(pos, depth + 1);
+		}
+		if(k == 6){
+			// CONCAT(left, right)
+			var tc: int = contTop;
+			this.rxPush(100 + nb[node], 0, 0);
+			var rc: int = this.rxRun(na[node], pos, depth + 1);
+			if(rc < 0){
+				contTop = tc;
+			}
+			return rc;
+		}
+		if(k == 7){
+			// ALT(left, right)
+			var ta: int = contTop;
+			var ra: int = this.rxRun(na[node], pos, depth + 1);
+			if(ra >= 0){
+				return ra;
+			}
+			contTop = ta;
+			return this.rxRun(nb[node], pos, depth + 1);
+		}
+		if(k == 9){
+			// GROUP(child, index)
+			var gi: int = nb[node];
+			var old: int = caps[2 * gi];
+			caps[2 * gi] = pos;
+			var tg: int = contTop;
+			this.rxPush(1, gi, 0);
+			var rg: int = this.rxRun(na[node], pos, depth + 1);
+			if(rg < 0){
+				caps[2 * gi] = old;
+				contTop = tg;
+			}
+			return rg;
+		}
+		if(k == 8){
+			// REP
+			return this.rxRep(node, 0, pos, depth + 1);
+		}
+		if(k == 4){
+			// BOL ^
+			if(pos == 0){
+				return this.rxNext(pos, depth + 1);
+			}
+			if((flags & 2) != 0 && pos > 0 && data[pos - 1] == 10){
+				return this.rxNext(pos, depth + 1);
+			}
+			return -1;
+		}
+		if(k == 5){
+			// EOL $
+			if(pos == ilen){
+				return this.rxNext(pos, depth + 1);
+			}
+			if((flags & 2) != 0 && pos < ilen && data[pos] == 10){
+				return this.rxNext(pos, depth + 1);
+			}
+			return -1;
+		}
+		// 消耗一个码点：CHAR / ANY / CLASS
+		if(pos >= ilen){
+			return -1;
+		}
+		var ch: int = data[pos];
+		var ok: boolean = false;
+		if(k == 1){
+			ok = this.rxCharEq(ch, na[node]);
+		}else if(k == 2){
+			ok = ch != 10 || (flags & 4) != 0;
+		}else if(k == 3){
+			ok = this.rxInClass(ch, na[node], nb[node], nc[node]);
+		}
+		if(!ok){
+			return -1;
+		}
+		return this.rxNext(pos + 1, depth + 1);
+	}
+}
+export Matcher;
+// ---- 未实现的 Java API（范围外，目标形态先注释保留）----
+// [replaceFirst / replaceAll] 需在 find() 循环里拼 StringBuilder，并解析 `$1`/`${name}`
+//      替换引用；当前实用子集不含替换引用语法，贸然实现会得到错误结果，故不启用。
+// [region / regionStart / regionEnd / useAnchoringBounds] 需要锚定区间语义。
+// [hitEnd / requireEnd] 需要记录回溯是否触到输入末尾。
+// [Pattern.split(input)] 依赖 find() + 切片循环，且需处理尾部空串，待上面几项一起补。

@@ -1,0 +1,81 @@
+fn checkIOErr(path: String, st: NativeIOStatus, opStr: String){
+	if(st == NativeIOStatus.IO_FAIL){
+		throw new IOException(`IO fail in ${ opStr }: ${ path }`);
+	}else if(st == NativeIOStatus.INVALID_HANDLE){
+		throw new RuntimeException(`Invalid handle in ${ opStr }: ${ path }`);
+	}else if(st == NativeIOStatus.FFI_UNAVAILABLE){
+		throw new RuntimeException(`FFI unavailable ${ opStr }: ${ path }`);
+	}
+}
+public class NativeFileSystem: FileSystem{
+	var handle: NFileSystemHandle;
+	public NativeFileSystem(handle: NFileSystemHandle): handle(handle){}
+	override fn delete(path: String): void{}
+	override fn getAttr(path: String): FileAttributes{
+		var a: FileAttributes;
+		var arr: byte[] = path.getBytes(StringEncoding.UTF_8);
+		const st: NativeIOStatus = _cccccccc_fs_get_attr(handle, &a, arr.data(), arr.length);
+		checkIOErr(path, st, "NativeFileSystem.getAttr");
+		return a;
+	}
+	override fn list(path: String): String[]{
+		var arr: byte[] = path.getBytes(StringEncoding.UTF_8);
+		var fd: NDirHandle = 0;
+		var st = _cccccccc_dir_open(handle, arr.data(), arr.length, &fd);
+		var posStr: String = "NativeFileSystem.list";
+		checkIOErr(path, st, posStr);
+		var tmp: byte[4096];
+		var outLen: int = 0;
+		var strs: ArrayList<String> = new ArrayList<String>();
+		var pathSep: String = "/";
+		while(outLen != -1){
+			st = _cccccccc_dir_read(handle, fd, tmp.data(), tmp.length, &outLen);
+			checkIOErr(path, st, posStr);
+			if(outLen > 0){
+				strs.add(path.concat(pathSep).concat(new String(tmp, 0, outLen, StringEncoding.UTF_8)));
+			}
+		}
+		st = _cccccccc_dir_close(handle, fd);
+		checkIOErr(path, st, posStr);
+		return strs.toArray();
+	}
+	override fn mkdir(path: String, createParents: boolean): void{}
+	override fn open(path: String, mode: FsOpenMode): FileHandle{
+		var arr: byte[] = path.getBytes(StringEncoding.UTF_8);
+		var fd: NFileHandle = 0;
+		const st = _cccccccc_fs_open(handle, mode, arr.data(), arr.length, &fd);
+		checkIOErr(path, st, "NativeFileSystem.open");
+		return new NativeFileHandle(handle, fd, path);
+	}
+	override fn rename(oldPath: String, newPath: String): void{}
+}
+public class NativeFileHandle: FileHandle{
+	var fsHandle: NFileSystemHandle;
+	var fd: NFileHandle;
+	var path: String;
+	public NativeFileHandle(handle: NFileSystemHandle, fd: NFileHandle, path: String): fsHandle(handle), fd(fd), path(path){}
+	~NativeFileHandle(){
+		close();
+		path = null;
+	}
+	override fn close(): void{
+		if(fd >= 0){
+			_cccccccc_fs_close(fsHandle, fd);
+			fd = -1;
+		}
+	}
+	override fn read(buf: byte[], off: int, len: int): int{
+		var outLen: int = -1;
+		const st: NativeIOStatus = _cccccccc_fs_read(fsHandle, fd, buf.data() + off, len, &outLen);
+		checkIOErr(path, st, "NativeFileHandle.read");
+		return outLen;
+	}
+	override fn seek(pos: long): void{
+		var newLen: long = 0;
+		_cccccccc_fs_seek(fsHandle, fd, pos, 0, &newLen);
+	}
+	override fn write(buf: byte[], off: int, len: int): void{
+		_cccccccc_fs_write(fsHandle, fd, buf.data() + off, len);
+	}
+}
+export NativeFileSystem;

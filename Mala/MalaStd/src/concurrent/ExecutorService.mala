@@ -1,0 +1,9 @@
+public interface ExecutorService: Executor{
+	virtual fn submit(task: () -> long): Future;
+	virtual fn post(task: () -> long): Future;
+	virtual fn shutdown(): void;
+	virtual fn isShutdown(): boolean;
+	virtual fn isTerminated(): boolean;
+	virtual fn awaitTermination(timeout: long): boolean;
+}
+export ExecutorService;
